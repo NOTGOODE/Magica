@@ -1,6 +1,0 @@
-{
-  "type": "minecraft:crafting_shaped",
-  "pattern": ["  C", " B ", "B  "],
-  "key": { "C": { "item": "magica:magic_crystal" }, "B": { "item": "minecraft:blaze_rod" } },
-  "result": { "id": "magica:fire_staff", "count": 1 }
-}

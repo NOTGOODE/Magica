@@ -1,0 +1,6 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": ["  C", " S ", "S  "],
+  "key": { "C": { "item": "magica:magic_crystal" }, "S": { "item": "minecraft:stick" } },
+  "result": { "id": "magica:magic_staff", "count": 1 }
+}

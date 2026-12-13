@@ -1,1 +1,2 @@
-{ "item.magica.magic_crystal": "Магический кристалл", "item.magica.fire_staff": "Огненный посох" }
+{ "item.magica.magic_crystal": "Магический кристалл", "item.magica.magic_staff": "Магический посох",
+  "key.magica.cast": "Колдовать (держать и говорить)", "category.magica": "Magica" }

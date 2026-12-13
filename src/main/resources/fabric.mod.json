@@ -3,9 +3,16 @@
   "id": "magica",
   "version": "${version}",
   "name": "Magica",
-  "description": "Magic crystal and fire staff",
+  "description": "Voice-controlled elemental magic",
   "environment": "*",
-  "entrypoints": { "main": ["com.notgoode.magica.Magica"] },
+  "entrypoints": {
+    "main": [
+      "com.notgoode.magica.Magica"
+    ],
+    "client": [
+      "com.notgoode.magica.MagicaClient"
+    ]
+  },
   "depends": {
     "fabricloader": ">=0.16.0",
     "minecraft": "1.21.1",

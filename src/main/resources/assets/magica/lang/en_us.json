@@ -1,1 +1,2 @@
-{ "item.magica.magic_crystal": "Magic Crystal", "item.magica.fire_staff": "Fire Staff" }
+{ "item.magica.magic_crystal": "Magic Crystal", "item.magica.magic_staff": "Magic Staff",
+  "key.magica.cast": "Cast spell (hold and speak)", "category.magica": "Magica" }
