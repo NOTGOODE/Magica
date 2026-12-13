@@ -3,5 +3,7 @@
   "item.magica.magic_staff": "Magic Staff",
   "key.magica.cast": "Cast spell (hold and speak)",
   "category.magica": "Magica",
-  "key.magica.runes": "Draw a rune"
+  "key.magica.runes": "Draw a rune",
+  "key.magica.settings": "Magica settings",
+  "itemGroup.magica": "Magica"
 }

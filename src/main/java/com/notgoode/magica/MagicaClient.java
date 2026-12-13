@@ -4,8 +4,13 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.screen.ingame.CreativeInventoryScreen;
+import net.minecraft.client.gui.screen.ingame.InventoryScreen;
+import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.text.Text;
@@ -21,6 +26,15 @@ public class MagicaClient implements ClientModInitializer {
                 "key.magica.cast", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_V, "category.magica"));
         KeyBinding runes = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.magica.runes", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_R, "category.magica"));
+        KeyBinding settings = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.magica.settings", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_K, "category.magica"));
+        // кнопка настроек в инвентаре
+        ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
+            if (screen instanceof InventoryScreen || screen instanceof CreativeInventoryScreen) {
+                Screens.getButtons(screen).add(ButtonWidget.builder(Text.literal("Настройки Magica"),
+                        b -> client.setScreen(new SettingsScreen(screen, voice))).dimensions(4, 4, 110, 20).build());
+            }
+        });
         voice.load(FabricLoader.getInstance().getConfigDir());
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
@@ -32,13 +46,22 @@ public class MagicaClient implements ClientModInitializer {
             if (runes.wasPressed() && client.currentScreen == null) {
                 client.setScreen(new RuneScreen());
             }
+            if (settings.wasPressed() && client.currentScreen == null) {
+                client.setScreen(new SettingsScreen(null, voice));
+            }
             boolean down = key.isPressed();
             if (down && !held) {
                 if (voice.isReady()) {
-                    message(client, "§aСлушаю...");
                     voice.start(
-                            (word, shout) -> client.execute(() -> {
-                                if (client.player != null) ClientPlayNetworking.send(new CastPayload(word, shout));
+                            () -> client.execute(() -> message(client, "§aСлушаю...")),
+                            (result, shout) -> client.execute(() -> {
+                                if (client.player == null) return;
+                                if (result.word() != null) {
+                                    ClientPlayNetworking.send(new CastPayload(result.word(), shout));
+                                } else {
+                                    message(client, "Не распознано"
+                                            + (Settings.INSTANCE.showHeard ? ", услышано: «" + result.heard() + "»" : ""));
+                                }
                             }),
                             error -> client.execute(() -> message(client, error)));
                 } else {
