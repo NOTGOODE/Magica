@@ -6,6 +6,7 @@ import net.minecraft.entity.effect.StatusEffectCategory;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.mob.MobEntity;
+import net.minecraft.entity.passive.IronGolemEntity;
 import net.minecraft.particle.ParticleTypes;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
@@ -33,6 +34,11 @@ final class Abilities {
 
     static void tick(long now) {
         TASKS.removeIf(task -> !task.tick(now));
+        SUMMONS.entrySet().removeIf(e -> {
+            if (e.getValue() > now && e.getKey().isAlive()) return false;
+            e.getKey().discard();
+            return true;
+        });
         STOPPED.entrySet().removeIf(e -> {
             if (e.getValue() > now && e.getKey().isAlive()) return false;
             e.getKey().setAiDisabled(false);
@@ -43,6 +49,8 @@ final class Abilities {
     static void stopAll() {
         STOPPED.keySet().forEach(mob -> mob.setAiDisabled(false));
         STOPPED.clear();
+        SUMMONS.keySet().forEach(LivingEntity::discard);
+        SUMMONS.clear();
         GRABS.clear();
         TASKS.clear();
     }
@@ -231,6 +239,145 @@ final class Abilities {
         healed.heal(6 * power);
         healed.addStatusEffect(new StatusEffectInstance(StatusEffects.REGENERATION, 100, 1));
         SpellCaster.spawn(player.getServerWorld(), ParticleTypes.HEART, healed.getPos().add(0, 1.5, 0), 8, 0.5);
+    }
+
+    static final Map<LivingEntity, Long> SUMMONS = new HashMap<>();
+
+    static boolean dash(ServerPlayerEntity player, float power) {
+        Vec3d look = player.getRotationVec(1.0F);
+        player.addVelocity(look.x * 2.0 * power, look.y * 0.8 + 0.2, look.z * 2.0 * power);
+        player.velocityModified = true;
+        player.fallDistance = 0;
+        SpellCaster.play(player, SoundEvents.ENTITY_BREEZE_JUMP);
+        return true;
+    }
+
+    static boolean spikes(ServerPlayerEntity player, float power) {
+        ServerWorld world = player.getServerWorld();
+        Vec3d center = player.raycast(20, 1.0F, false).getPos();
+        SpellCaster.play(player, SoundEvents.BLOCK_GLASS_BREAK);
+        for (int i = 0; i < 40; i++) {
+            Vec3d spot = center.add((world.random.nextDouble() - 0.5) * 7, 0, (world.random.nextDouble() - 0.5) * 7);
+            for (int h = 0; h < 6; h++) SpellCaster.spawn(world, ParticleTypes.SNOWFLAKE, spot.add(0, h * 0.25, 0), 1, 0);
+        }
+        for (LivingEntity target : SpellCaster.around(player, center, 4)) {
+            SpellCaster.damage(player, target, 8 * power);
+            target.addVelocity(0, 0.8, 0);
+            target.velocityModified = true;
+        }
+        return true;
+    }
+
+    static boolean chain(ServerPlayerEntity player, float power) {
+        LivingEntity target = SpellCaster.beam(player, 24, ParticleTypes.ELECTRIC_SPARK,
+                SoundEvents.ENTITY_LIGHTNING_BOLT_IMPACT);
+        if (target == null) return false;
+        List<LivingEntity> hit = new ArrayList<>();
+        float damage = 10 * power;
+        while (target != null && hit.size() < 5) {
+            hit.add(target);
+            SpellCaster.damage(player, target, damage);
+            damage *= 0.8F;
+            Vec3d from = target.getBoundingBox().getCenter();
+            LivingEntity next = SpellCaster.around(player, from, 7).stream()
+                    .filter(e -> !hit.contains(e) && e instanceof net.minecraft.entity.mob.Monster)
+                    .min(java.util.Comparator.comparingDouble(e -> e.squaredDistanceTo(from)))
+                    .orElse(null);
+            if (next != null) {
+                Vec3d step = next.getBoundingBox().getCenter().subtract(from);
+                for (int i = 1; i < 14; i++) {
+                    SpellCaster.spawn(player.getServerWorld(), ParticleTypes.ELECTRIC_SPARK,
+                            from.add(step.multiply(i / 14.0)), 3, 0.08);
+                }
+            }
+            target = next;
+        }
+        return true;
+    }
+
+    static boolean invisibility(ServerPlayerEntity player, float power) {
+        player.addStatusEffect(new StatusEffectInstance(StatusEffects.INVISIBILITY, (int) (200 * power), 0));
+        player.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, (int) (200 * power), 0));
+        SpellCaster.play(player, SoundEvents.ENTITY_ILLUSIONER_MIRROR_MOVE);
+        return true;
+    }
+
+    static boolean guardian(ServerPlayerEntity player, float power, long now) {
+        ServerWorld world = player.getServerWorld();
+        IronGolemEntity golem = EntityType.IRON_GOLEM.create(world);
+        if (golem == null) return false;
+        golem.refreshPositionAndAngles(player.getX() + 1.5, player.getY(), player.getZ(), player.getYaw(), 0);
+        if (!world.isSpaceEmpty(golem)) golem.refreshPositionAndAngles(player.getX(), player.getY(), player.getZ(), 0, 0);
+        golem.setPlayerCreated(true);
+        world.spawnEntity(golem);
+        SUMMONS.put(golem, now + (long) (400 * power));
+        SpellCaster.play(player, SoundEvents.ENTITY_EVOKER_PREPARE_SUMMON);
+        return true;
+    }
+
+    static boolean swap(ServerPlayerEntity player) {
+        LivingEntity target = SpellCaster.beam(player, 24, ParticleTypes.PORTAL, SoundEvents.ENTITY_ENDERMAN_TELEPORT);
+        if (target == null || target.getType() == EntityType.ENDER_DRAGON || target.getType() == EntityType.WITHER) {
+            return false;
+        }
+        Vec3d mine = player.getPos();
+        Vec3d theirs = target.getPos();
+        player.stopRiding();
+        target.stopRiding();
+        player.requestTeleport(theirs.x, theirs.y, theirs.z);
+        target.requestTeleport(mine.x, mine.y, mine.z);
+        return true;
+    }
+
+    static boolean drain(ServerPlayerEntity player, float power) {
+        LivingEntity target = SpellCaster.beam(player, 20, ParticleTypes.DAMAGE_INDICATOR,
+                SoundEvents.ENTITY_EVOKER_CAST_SPELL);
+        if (target == null) return false;
+        SpellCaster.damage(player, target, 7 * power);
+        player.heal(5 * power);
+        SpellCaster.spawn(player.getServerWorld(), ParticleTypes.HEART, player.getPos().add(0, 1.5, 0), 5, 0.4);
+        return true;
+    }
+
+    static boolean roots(ServerPlayerEntity player, float power) {
+        LivingEntity target = SpellCaster.beam(player, 24, ParticleTypes.COMPOSTER, SoundEvents.BLOCK_ROOTS_PLACE);
+        if (target == null) return false;
+        int ticks = (int) (120 * power);
+        target.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, ticks, 9));
+        target.addStatusEffect(new StatusEffectInstance(StatusEffects.WITHER, ticks, 0));
+        return true;
+    }
+
+    static boolean poison(ServerPlayerEntity player, float power) {
+        Vec3d center = player.raycast(20, 1.0F, false).getPos();
+        SpellCaster.play(player, SoundEvents.ENTITY_SPLASH_POTION_BREAK);
+        SpellCaster.spawn(player.getServerWorld(), ParticleTypes.SNEEZE, center.add(0, 0.8, 0), 250, 2);
+        for (LivingEntity target : SpellCaster.around(player, center, 5)) {
+            target.addStatusEffect(new StatusEffectInstance(StatusEffects.POISON, (int) (160 * power), 1));
+            target.addStatusEffect(new StatusEffectInstance(StatusEffects.WEAKNESS, (int) (160 * power), 0));
+        }
+        return true;
+    }
+
+    static boolean dome(ServerPlayerEntity player, float power, long now) {
+        ServerWorld world = player.getServerWorld();
+        SpellCaster.play(player, SoundEvents.BLOCK_BEACON_ACTIVATE);
+        TASKS.add(time -> {
+            if (!valid(player, world) || time >= now + (long) (120 * power)) return false;
+            Vec3d center = player.getPos().add(0, 1, 0);
+            for (int i = 0; i < 40; i++) {
+                Vec3d direction = new Vec3d(world.random.nextGaussian(), Math.abs(world.random.nextGaussian()),
+                        world.random.nextGaussian()).normalize();
+                SpellCaster.spawn(world, ParticleTypes.END_ROD, center.add(direction.multiply(4)), 1, 0);
+            }
+            for (LivingEntity target : SpellCaster.around(player, center, 4)) {
+                if (target instanceof net.minecraft.entity.mob.Monster) {
+                    SpellCaster.push(target, target.getPos().subtract(player.getPos()), 0.6);
+                }
+            }
+            return true;
+        });
+        return true;
     }
 
     private Abilities() {}

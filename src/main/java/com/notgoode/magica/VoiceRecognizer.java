@@ -163,6 +163,41 @@ public class VoiceRecognizer {
         recording = false;
     }
 
+    /** Записывает 2.5 секунды и возвращает услышанный текст (для стола заклинаний). */
+    public void dictate(Consumer<String> onText) {
+        if (busy || model == null) {
+            onText.accept("");
+            return;
+        }
+        busy = true;
+        daemon(() -> {
+            try (TargetDataLine line = openLine()) {
+                ByteArrayOutputStream audio = new ByteArrayOutputStream();
+                byte[] buffer = new byte[1600];
+                while (audio.size() < RATE * 2 * 2.5F) read(line, buffer, audio);
+                try (Recognizer recognizer = new Recognizer(model, RATE)) {
+                    onText.accept(textOf(recognizer, audio.toByteArray()));
+                }
+            } catch (Throwable e) {
+                LOG.error("Ошибка микрофона", e);
+                onText.accept("");
+            } finally {
+                busy = false;
+            }
+        });
+    }
+
+    private static String findSpell(String text) {
+        String heard = " " + CustomSpells.normalize(text) + " ";
+        for (String word : MagicaClient.customSpells.keySet()) {
+            if (heard.contains(" " + word + " ")) return word;
+        }
+        for (String word : text.split(" ")) {
+            if (Spell.byWord(word) != null) return word;
+        }
+        return null;
+    }
+
     /** Живая шкала уровня и проверка слова для экрана настроек. */
     public void startMonitor() {
         int id = ++monitorId;
@@ -232,25 +267,17 @@ public class VoiceRecognizer {
         grammar.add("лёд");
         grammar.add("подъем");
         grammar.add("[unk]");
-        String word = null;
+        MagicaClient.customSpells.keySet().forEach(grammar::add);
+        String word;
         String spoken;
         try (Recognizer recognizer = new Recognizer(model, RATE, toNative(grammar.toString()))) {
-            for (String candidate : textOf(recognizer, audio).split(" ")) {
-                if (Spell.byWord(candidate) != null) {
-                    word = candidate;
-                    break;
-                }
-            }
+            word = findSpell(textOf(recognizer, audio));
         }
         // без списка слов: чтобы показать игроку, что слышно на самом деле
         try (Recognizer recognizer = new Recognizer(model, RATE)) {
             spoken = textOf(recognizer, audio);
         }
-        if (word == null) {
-            for (String candidate : spoken.split(" ")) {
-                if (Spell.byWord(candidate) != null) word = candidate;
-            }
-        }
+        if (word == null) word = findSpell(spoken);
         LOG.info("Услышано: '{}', заклинание: {}", spoken, word);
         return new Result(word, spoken);
     }

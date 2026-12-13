@@ -16,9 +16,14 @@ import net.minecraft.client.util.InputUtil;
 import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
 
+import java.util.List;
+import java.util.Map;
+
 public class MagicaClient implements ClientModInitializer {
     private final VoiceRecognizer voice = new VoiceRecognizer();
     private boolean held;
+    /** Свои заклинания, присланные сервером. */
+    static volatile Map<String, List<Spell>> customSpells = Map.of();
 
     @Override
     public void onInitializeClient() {
@@ -36,6 +41,15 @@ public class MagicaClient implements ClientModInitializer {
             }
         });
         voice.load(FabricLoader.getInstance().getConfigDir());
+
+        ClientPlayNetworking.registerGlobalReceiver(SyncPayload.ID, (payload, context) -> {
+            customSpells = CustomSpells.parse(payload.spells());
+            if (context.client().currentScreen instanceof SpellTableScreen screen) {
+                screen.refresh();
+            } else if (payload.open()) {
+                context.client().setScreen(new SpellTableScreen(payload.pos(), voice));
+            }
+        });
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.player == null) {

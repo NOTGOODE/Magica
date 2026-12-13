@@ -5,5 +5,7 @@
   "category.magica": "Magica",
   "key.magica.runes": "Рисовать руну",
   "key.magica.settings": "Настройки Magica",
-  "itemGroup.magica": "Magica"
+  "itemGroup.magica": "Magica",
+  "item.magica.magic_coin": "Монета магии",
+  "block.magica.spell_table": "Стол заклинаний"
 }

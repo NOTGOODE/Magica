@@ -89,8 +89,12 @@ public final class SpellCaster {
     }
 
     public static void cast(ServerPlayerEntity player, String word, boolean shout) {
-        Spell spell = Spell.byWord(word);
-        if (spell == null || !player.isAlive() || player.isSpectator()) return;
+        if (!player.isAlive() || player.isSpectator()) return;
+        String name = CustomSpells.normalize(word);
+        Spell single = Spell.byWord(name);
+        List<Spell> actions = single != null ? List.of(single)
+                : CustomSpells.parse(SpellStorage.get(player.getServer()).of(player.getUuid())).get(name);
+        if (actions == null) return;
 
         ItemStack main = player.getMainHandStack();
         ItemStack off = player.getOffHandStack();
@@ -101,7 +105,7 @@ public final class SpellCaster {
 
         long now = player.getServer().getOverworld().getTime();
         // бросок из магической руки бесплатный
-        if (spell == Spell.HAND && Abilities.throwGrabbed(player)) {
+        if (single == Spell.HAND && Abilities.throwGrabbed(player)) {
             COOLDOWN.put(player.getUuid(), now + 20);
             return;
         }
@@ -109,17 +113,26 @@ public final class SpellCaster {
 
         Mana stored = MANA.getOrDefault(player.getUuid(), new Mana(MAX_MANA, now));
         float mana = Math.min(MAX_MANA, stored.value() + (now - stored.tick()) * MANA_PER_TICK);
-        float cost = player.isCreative() ? 0 : spell.mana * (shout ? 1.3F : 1.0F);
+        // даже самая дорогая связка должна помещаться в полную шкалу
+        float cost = player.isCreative() ? 0 : Math.min(MAX_MANA,
+                actions.stream().mapToInt(s -> s.mana).sum() * (shout ? 1.3F : 1.0F));
         if (mana < cost) {
             player.sendMessage(Text.literal("Не хватает маны: " + (int) mana + "/" + (int) Math.ceil(cost)), true);
             return;
         }
         MANA.put(player.getUuid(), new Mana(mana - cost, now));
-        COOLDOWN.put(player.getUuid(), now + 20);
-        player.sendMessage(Text.literal((shout ? "§6" + spell.word.toUpperCase() + "!" : "§b" + spell.word)
+        COOLDOWN.put(player.getUuid(), now + 20L * (actions.size() == 1 ? 1 : 3));
+        player.sendMessage(Text.literal((shout ? "§6" + name.toUpperCase() + "!" : "§b" + name)
                 + " §7| мана " + (int) (mana - cost)), true);
 
-        float power = shout ? 1.5F : 1.0F;
+        boolean worked = false;
+        for (Spell spell : actions) {
+            worked |= perform(player, spell, shout ? 1.5F : 1.0F, now);
+        }
+        if (!worked) refund(player, cost);
+    }
+
+    private static boolean perform(ServerPlayerEntity player, Spell spell, float power, long now) {
         ServerWorld world = player.getServerWorld();
         Vec3d look = player.getRotationVec(1.0F);
 
@@ -265,17 +278,38 @@ public final class SpellCaster {
             }
             case LIFT -> Abilities.lift(player, power);
             case HAND -> {
-                if (!Abilities.grab(player, now)) refund(player, cost);
+                return Abilities.grab(player, now);
             }
             case DISPEL -> Abilities.dispel(player);
             case BLINK -> {
-                if (!Abilities.blink(player)) refund(player, cost);
+                return Abilities.blink(player);
             }
             case BLACK_HOLE -> Abilities.blackHole(player, power, now);
             case METEOR -> Abilities.meteor(player, power, now);
             case TIME_STOP -> Abilities.timeStop(player, power, now);
             case HEAL -> Abilities.heal(player, power);
+            case DASH -> Abilities.dash(player, power);
+            case SPIKES -> Abilities.spikes(player, power);
+            case CHAIN -> {
+                return Abilities.chain(player, power);
+            }
+            case INVISIBILITY -> Abilities.invisibility(player, power);
+            case GUARDIAN -> {
+                return Abilities.guardian(player, power, now);
+            }
+            case SWAP -> {
+                return Abilities.swap(player);
+            }
+            case DRAIN -> {
+                return Abilities.drain(player, power);
+            }
+            case ROOTS -> {
+                return Abilities.roots(player, power);
+            }
+            case POISON -> Abilities.poison(player, power);
+            case DOME -> Abilities.dome(player, power, now);
         }
+        return true;
     }
 
     private static void refund(ServerPlayerEntity player, float cost) {

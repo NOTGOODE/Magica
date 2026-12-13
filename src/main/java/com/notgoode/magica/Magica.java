@@ -3,6 +3,15 @@ package com.notgoode.magica;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.minecraft.block.AbstractBlock;
+import net.minecraft.block.Block;
+import net.minecraft.entity.EntityType;
+import net.minecraft.entity.mob.Monster;
+import net.minecraft.item.BlockItem;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.util.math.BlockPos;
 import net.fabricmc.fabric.api.itemgroup.v1.FabricItemGroup;
 import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
@@ -22,6 +31,12 @@ public class Magica implements ModInitializer {
     public static final Item MAGIC_CRYSTAL = register("magic_crystal", new Item(new Item.Settings()));
     public static final Item MAGIC_STAFF = register("magic_staff", new Item(new Item.Settings().maxCount(1)));
 
+    public static final Item MAGIC_COIN = register("magic_coin", new Item(new Item.Settings()));
+    public static final Block SPELL_TABLE = Registry.register(Registries.BLOCK, Identifier.of(MOD_ID, "spell_table"),
+            new SpellTableBlock(AbstractBlock.Settings.create().strength(2.5F).luminance(state -> 7)));
+    public static final Item SPELL_TABLE_ITEM = register("spell_table",
+            new BlockItem(SPELL_TABLE, new Item.Settings()));
+
     private static Item register(String name, Item item) {
         return Registry.register(Registries.ITEM, Identifier.of(MOD_ID, name), item);
     }
@@ -37,6 +52,8 @@ public class Magica implements ModInitializer {
                 .entries((context, entries) -> {
                     entries.add(MAGIC_STAFF);
                     entries.add(MAGIC_CRYSTAL);
+                    entries.add(MAGIC_COIN);
+                    entries.add(SPELL_TABLE_ITEM);
                 })
                 .build());
 
@@ -53,6 +70,31 @@ public class Magica implements ModInitializer {
                                             StringArgumentType.getString(c, "spell"), false);
                                     return 1;
                                 }))));
+
+        PayloadTypeRegistry.playS2C().register(SyncPayload.ID, SyncPayload.CODEC);
+        PayloadTypeRegistry.playC2S().register(TablePayload.ID, TablePayload.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(TablePayload.ID, (payload, context) ->
+                SpellTable.handle(context.player(), payload));
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
+                sender.sendPacket(new SyncPayload(SpellStorage.get(server).of(handler.player.getUuid()),
+                        false, BlockPos.ORIGIN)));
+
+        // монеты магии выпадают из монстров, убитых игроком
+        ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
+            if (!(entity instanceof Monster) || !(source.getAttacker() instanceof ServerPlayerEntity)) return;
+            int coins;
+            if (entity.getType() == EntityType.ENDER_DRAGON) coins = 40;
+            else if (entity.getType() == EntityType.WITHER) coins = 25;
+            else if (entity.getType() == EntityType.WARDEN || entity.getType() == EntityType.ELDER_GUARDIAN) coins = 10;
+            else coins = entity.getRandom().nextFloat() < 0.15F ? 1 : 0;
+            if (coins > 0) entity.dropStack(new ItemStack(MAGIC_COIN, coins));
+        });
+        // призванный голем исчезает без добычи
+        ServerLivingEntityEvents.ALLOW_DEATH.register((entity, source, amount) -> {
+            if (Abilities.SUMMONS.remove(entity) == null) return true;
+            entity.discard();
+            return false;
+        });
 
         SpellCaster.registerEvents();
     }

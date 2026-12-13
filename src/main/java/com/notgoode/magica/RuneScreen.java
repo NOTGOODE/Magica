@@ -23,8 +23,8 @@ public class RuneScreen extends Screen {
     @Override
     protected void init() {
         if (pending != null) {
-            int columns = 3;
-            int w = Math.min(120, (width - 20) / columns);
+            int columns = 5;
+            int w = Math.min(90, (width - 10) / columns);
             int left = width / 2 - w * columns / 2;
             Spell[] spells = Spell.values();
             for (int i = 0; i < spells.length; i++) {
