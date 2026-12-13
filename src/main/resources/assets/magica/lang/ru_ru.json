@@ -1,2 +1,7 @@
-{ "item.magica.magic_crystal": "Магический кристалл", "item.magica.magic_staff": "Магический посох",
-  "key.magica.cast": "Колдовать (держать и говорить)", "category.magica": "Magica" }
+{
+  "item.magica.magic_crystal": "Магический кристалл",
+  "item.magica.magic_staff": "Магический посох",
+  "key.magica.cast": "Колдовать (держать и говорить)",
+  "category.magica": "Magica",
+  "key.magica.runes": "Рисовать руну"
+}

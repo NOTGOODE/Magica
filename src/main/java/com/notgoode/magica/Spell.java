@@ -1,16 +1,21 @@
 package com.notgoode.magica;
 
 public enum Spell {
-    FIREBALL("огонь", 20), FLAME("пламя", 25), BLAST("взрыв", 45),
-    WATER_JET("вода", 15), ICE("лед", 25), WAVE("волна", 35),
-    GUST("ветер", 20), LEAP("прыжок", 20), LIGHTNING("молния", 45),
-    ROCK("камень", 20), SHIELD("щит", 35), WALL("стена", 30);
+    FIREBALL("огонь", "Огненный шар", 20), FLAME("пламя", "Пламя", 25), BLAST("взрыв", "Взрыв", 45),
+    WATER_JET("вода", "Струя воды", 15), ICE("лед", "Лёд", 25), WAVE("волна", "Волна", 35),
+    GUST("ветер", "Ветер", 20), LEAP("прыжок", "Прыжок", 20), LIGHTNING("молния", "Молния", 45),
+    ROCK("камень", "Камень", 20), SHIELD("щит", "Щит", 35), WALL("стена", "Стена", 30),
+    LIFT("поднять", "Поднять", 20), HAND("рука", "Магическая рука", 30), DISPEL("очищение", "Рассеивание", 25),
+    BLINK("телепорт", "Телепорт", 30), BLACK_HOLE("дыра", "Чёрная дыра", 60), METEOR("метеор", "Метеор", 70),
+    TIME_STOP("время", "Стоп-время", 60), HEAL("лечение", "Лечение", 40);
 
     public final String word;
+    public final String title;
     public final int mana;
 
-    Spell(String word, int mana) {
+    Spell(String word, String title, int mana) {
         this.word = word;
+        this.title = title;
         this.mana = mana;
     }
 

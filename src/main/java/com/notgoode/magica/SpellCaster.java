@@ -11,6 +11,7 @@ import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.projectile.ProjectileUtil;
+import net.minecraft.entity.projectile.SmallFireballEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.particle.BlockStateParticleEffect;
 import net.minecraft.particle.ParticleEffect;
@@ -51,6 +52,7 @@ public final class SpellCaster {
     public static void registerEvents() {
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             long now = server.getOverworld().getTime();
+            Abilities.tick(now);
             WALLS.entrySet().removeIf(entry -> {
                 if (entry.getValue() > now) return false;
                 removeWall(entry.getKey());
@@ -70,6 +72,7 @@ public final class SpellCaster {
             return true;
         });
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+            Abilities.stopAll();
             WALLS.keySet().forEach(SpellCaster::removeWall);
             WALLS.clear();
             MANA.clear();
@@ -97,6 +100,11 @@ public final class SpellCaster {
         }
 
         long now = player.getServer().getOverworld().getTime();
+        // бросок из магической руки бесплатный
+        if (spell == Spell.HAND && Abilities.throwGrabbed(player)) {
+            COOLDOWN.put(player.getUuid(), now + 20);
+            return;
+        }
         if (COOLDOWN.getOrDefault(player.getUuid(), 0L) > now) return;
 
         Mana stored = MANA.getOrDefault(player.getUuid(), new Mana(MAX_MANA, now));
@@ -117,8 +125,10 @@ public final class SpellCaster {
 
         switch (spell) {
             case FIREBALL -> {
-                LivingEntity target = beam(player, 24, ParticleTypes.FLAME, SoundEvents.ITEM_FIRECHARGE_USE);
-                if (target != null) burn(player, target, 6 * power, now);
+                play(player, SoundEvents.ITEM_FIRECHARGE_USE);
+                SmallFireballEntity fireball = new SmallFireballEntity(world, player, look);
+                fireball.setPosition(player.getEyePos().add(look).subtract(0, 0.1, 0));
+                world.spawnEntity(fireball);
             }
             case FLAME -> {
                 play(player, SoundEvents.ENTITY_BLAZE_SHOOT);
@@ -253,7 +263,29 @@ public final class SpellCaster {
                     }
                 }
             }
+            case LIFT -> Abilities.lift(player, power);
+            case HAND -> {
+                if (!Abilities.grab(player, now)) refund(player, cost);
+            }
+            case DISPEL -> Abilities.dispel(player);
+            case BLINK -> {
+                if (!Abilities.blink(player)) refund(player, cost);
+            }
+            case BLACK_HOLE -> Abilities.blackHole(player, power, now);
+            case METEOR -> Abilities.meteor(player, power, now);
+            case TIME_STOP -> Abilities.timeStop(player, power, now);
+            case HEAL -> Abilities.heal(player, power);
         }
+    }
+
+    private static void refund(ServerPlayerEntity player, float cost) {
+        Mana mana = MANA.get(player.getUuid());
+        MANA.put(player.getUuid(), new Mana(mana.value() + cost, mana.tick()));
+    }
+
+    static void forget(Entity entity) {
+        WET.remove(entity.getUuid());
+        FROZEN.remove(entity.getUuid());
     }
 
     private static void burn(ServerPlayerEntity caster, LivingEntity target, float amount, long now) {
@@ -270,7 +302,7 @@ public final class SpellCaster {
         damage(caster, target, amount);
     }
 
-    private static void damage(ServerPlayerEntity caster, LivingEntity target, float amount) {
+    static void damage(ServerPlayerEntity caster, LivingEntity target, float amount) {
         // сброс неуязвимости, чтобы комбо проходили сразу
         target.timeUntilRegen = 0;
         target.damage(caster.getDamageSources().indirectMagic(caster, caster), amount);
@@ -284,13 +316,13 @@ public final class SpellCaster {
         caster.sendMessage(Text.literal("§d§lКомбо: " + name + "!"), true);
     }
 
-    private static void push(LivingEntity target, Vec3d direction, double strength) {
+    static void push(LivingEntity target, Vec3d direction, double strength) {
         Vec3d flat = new Vec3d(direction.x, 0, direction.z).normalize();
         target.addVelocity(flat.x * strength, 0.3 + strength * 0.15, flat.z * strength);
         target.velocityModified = true;
     }
 
-    private static List<LivingEntity> around(ServerPlayerEntity player, Vec3d center, double radius) {
+    static List<LivingEntity> around(ServerPlayerEntity player, Vec3d center, double radius) {
         return player.getServerWorld().getEntitiesByClass(LivingEntity.class,
                 Box.of(center, radius * 2, radius * 2, radius * 2),
                 e -> e != player && e.isAlive() && !e.isSpectator()
@@ -298,7 +330,7 @@ public final class SpellCaster {
     }
 
     /** Луч из глаз: рисует частицы и возвращает первое существо на пути. */
-    private static LivingEntity beam(ServerPlayerEntity player, double range, ParticleEffect particle,
+    static LivingEntity beam(ServerPlayerEntity player, double range, ParticleEffect particle,
                                      SoundEvent sound) {
         play(player, sound);
         Vec3d start = player.getEyePos();
@@ -316,11 +348,11 @@ public final class SpellCaster {
         return hit != null ? (LivingEntity) hit.getEntity() : null;
     }
 
-    private static void spawn(ServerWorld world, ParticleEffect particle, Vec3d pos, int count, double spread) {
+    static void spawn(ServerWorld world, ParticleEffect particle, Vec3d pos, int count, double spread) {
         world.spawnParticles(particle, pos.x, pos.y, pos.z, count, spread, spread, spread, 0.02);
     }
 
-    private static void play(ServerPlayerEntity player, SoundEvent sound) {
+    static void play(ServerPlayerEntity player, SoundEvent sound) {
         World world = player.getWorld();
         world.playSound(null, player.getX(), player.getY(), player.getZ(), sound, SoundCategory.PLAYERS, 1.0F, 1.0F);
     }

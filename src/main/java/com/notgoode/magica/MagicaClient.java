@@ -19,6 +19,8 @@ public class MagicaClient implements ClientModInitializer {
     public void onInitializeClient() {
         KeyBinding key = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.magica.cast", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_V, "category.magica"));
+        KeyBinding runes = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.magica.runes", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_R, "category.magica"));
         voice.load(FabricLoader.getInstance().getConfigDir());
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
@@ -26,6 +28,9 @@ public class MagicaClient implements ClientModInitializer {
                 voice.stop();
                 held = false;
                 return;
+            }
+            if (runes.wasPressed() && client.currentScreen == null) {
+                client.setScreen(new RuneScreen());
             }
             boolean down = key.isPressed();
             if (down && !held) {
