@@ -1,0 +1,6 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [" A ", "ADA", " A "],
+  "key": { "A": { "item": "minecraft:amethyst_shard" }, "D": { "item": "minecraft:diamond" } },
+  "result": { "id": "magica:magic_crystal", "count": 1 }
+}
