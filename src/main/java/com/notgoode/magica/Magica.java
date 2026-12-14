@@ -4,6 +4,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.block.AbstractBlock;
 import net.minecraft.block.Block;
@@ -37,6 +38,27 @@ public class Magica implements ModInitializer {
     public static final Item SPELL_TABLE_ITEM = register("spell_table",
             new BlockItem(SPELL_TABLE, new Item.Settings()));
 
+    public static final Block GREAT_TABLE = table("great_spell_table");
+    public static final Block ELEMENT_TABLE = table("element_table");
+
+    private static Block table(String name) {
+        Block block = Registry.register(Registries.BLOCK, Identifier.of(MOD_ID, name),
+                new SpellTableBlock(AbstractBlock.Settings.create().strength(3.0F).luminance(state -> 10)));
+        register(name, new BlockItem(block, new Item.Settings()));
+        return block;
+    }
+
+    /** Блоки без предметов: из них состоят 3D-эффекты. */
+    public static final String[] EFFECT_BLOCKS = {"meteor_core", "void_core", "hand_magic", "fire_magic",
+            "water_magic", "air_magic", "earth_magic", "lightning_magic", "ice_magic", "shadow_magic"};
+
+    static {
+        for (String name : EFFECT_BLOCKS) {
+            Registry.register(Registries.BLOCK, Identifier.of(MOD_ID, name),
+                    new Block(AbstractBlock.Settings.create().nonOpaque()));
+        }
+    }
+
     private static Item register(String name, Item item) {
         return Registry.register(Registries.ITEM, Identifier.of(MOD_ID, name), item);
     }
@@ -54,6 +76,8 @@ public class Magica implements ModInitializer {
                     entries.add(MAGIC_CRYSTAL);
                     entries.add(MAGIC_COIN);
                     entries.add(SPELL_TABLE_ITEM);
+                    entries.add(GREAT_TABLE);
+                    entries.add(ELEMENT_TABLE);
                 })
                 .build());
 
@@ -94,6 +118,13 @@ public class Magica implements ModInitializer {
             if (Abilities.SUMMONS.remove(entity) == null) return true;
             entity.discard();
             return false;
+        });
+
+        // убираем фигуры, оставшиеся после сбоя
+        ServerEntityEvents.ENTITY_LOAD.register((entity, world) -> {
+            if (entity.getCommandTags().contains(Visuals.TAG) && !Visuals.SHOWN.containsKey(entity)) {
+                world.getServer().execute(entity::discard);
+            }
         });
 
         SpellCaster.registerEvents();

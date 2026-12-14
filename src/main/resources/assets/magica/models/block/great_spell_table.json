@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "top": "magica:block/great_spell_table_top",
+    "side": "magica:block/great_spell_table_side",
+    "bottom": "minecraft:block/crying_obsidian"
+  }
+}

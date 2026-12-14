@@ -7,5 +7,7 @@
   "key.magica.settings": "Magica settings",
   "itemGroup.magica": "Magica",
   "item.magica.magic_coin": "Magic Coin",
-  "block.magica.spell_table": "Spell Table"
+  "block.magica.spell_table": "Spell Table",
+  "block.magica.great_spell_table": "Great Spell Table",
+  "block.magica.element_table": "Element Table"
 }

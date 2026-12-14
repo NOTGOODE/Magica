@@ -1,0 +1,35 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "CSC",
+    "HTP",
+    "ONO"
+  ],
+  "key": {
+    "C": {
+      "item": "magica:magic_crystal"
+    },
+    "S": {
+      "item": "minecraft:nether_star"
+    },
+    "H": {
+      "item": "minecraft:heart_of_the_sea"
+    },
+    "P": {
+      "item": "minecraft:phantom_membrane"
+    },
+    "T": {
+      "item": "magica:great_spell_table"
+    },
+    "O": {
+      "item": "minecraft:crying_obsidian"
+    },
+    "N": {
+      "item": "minecraft:netherite_ingot"
+    }
+  },
+  "result": {
+    "id": "magica:element_table",
+    "count": 1
+  }
+}

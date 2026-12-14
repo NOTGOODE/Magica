@@ -7,5 +7,7 @@
   "key.magica.settings": "Настройки Magica",
   "itemGroup.magica": "Magica",
   "item.magica.magic_coin": "Монета магии",
-  "block.magica.spell_table": "Стол заклинаний"
+  "block.magica.spell_table": "Стол заклинаний",
+  "block.magica.great_spell_table": "Великий стол заклинаний",
+  "block.magica.element_table": "Стол стихий"
 }

@@ -1,6 +1,7 @@
 package com.notgoode.magica;
 
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.blockrenderlayer.v1.BlockRenderLayerMap;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -12,18 +13,20 @@ import net.minecraft.client.gui.screen.ingame.CreativeInventoryScreen;
 import net.minecraft.client.gui.screen.ingame.InventoryScreen;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.render.RenderLayer;
+import net.minecraft.registry.Registries;
+import net.minecraft.util.Identifier;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
 
-import java.util.List;
 import java.util.Map;
 
 public class MagicaClient implements ClientModInitializer {
     private final VoiceRecognizer voice = new VoiceRecognizer();
     private boolean held;
     /** Свои заклинания, присланные сервером. */
-    static volatile Map<String, List<Spell>> customSpells = Map.of();
+    static volatile Map<String, CustomSpells.Custom> customSpells = Map.of();
 
     @Override
     public void onInitializeClient() {
@@ -42,6 +45,10 @@ public class MagicaClient implements ClientModInitializer {
         });
         voice.load(FabricLoader.getInstance().getConfigDir());
 
+        for (String name : Magica.EFFECT_BLOCKS) {
+            BlockRenderLayerMap.INSTANCE.putBlock(
+                    Registries.BLOCK.get(Identifier.of(Magica.MOD_ID, name)), RenderLayer.getTranslucent());
+        }
         ClientPlayNetworking.registerGlobalReceiver(SyncPayload.ID, (payload, context) -> {
             customSpells = CustomSpells.parse(payload.spells());
             if (context.client().currentScreen instanceof SpellTableScreen screen) {

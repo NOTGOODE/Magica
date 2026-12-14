@@ -12,7 +12,7 @@ public record SyncPayload(String spells, boolean open, BlockPos pos) implements 
     public static final CustomPayload.Id<SyncPayload> ID =
             new CustomPayload.Id<>(Identifier.of(Magica.MOD_ID, "sync"));
     public static final PacketCodec<RegistryByteBuf, SyncPayload> CODEC = PacketCodec.tuple(
-            PacketCodecs.STRING, SyncPayload::spells,
+            PacketCodecs.string(262144), SyncPayload::spells,
             PacketCodecs.BOOL, SyncPayload::open,
             BlockPos.PACKET_CODEC, SyncPayload::pos,
             SyncPayload::new);
