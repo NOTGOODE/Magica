@@ -65,8 +65,17 @@ final class Abilities {
 
     static void tick(long now) {
         TASKS.removeIf(task -> !task.tick(now));
+        if (now % 4 == 0) {
+            SUMMON_ELEMENT.forEach((summon, element) -> {
+                if (summon.getWorld() instanceof ServerWorld world) {
+                    SpellCaster.spawn(world, element.particle(), summon.getPos().add(0, summon.getHeight() / 2, 0),
+                            6, summon.getWidth() * 0.6);
+                }
+            });
+        }
         SUMMONS.entrySet().removeIf(e -> {
             if (e.getValue() > now && e.getKey().isAlive()) return false;
+            SUMMON_ELEMENT.remove(e.getKey());
             e.getKey().discard();
             return true;
         });
@@ -82,6 +91,7 @@ final class Abilities {
         STOPPED.clear();
         SUMMONS.keySet().forEach(LivingEntity::discard);
         SUMMONS.clear();
+        SUMMON_ELEMENT.clear();
         GRABS.clear();
         TASKS.clear();
     }
@@ -519,6 +529,7 @@ final class Abilities {
             wolf.addStatusEffect(new StatusEffectInstance(StatusEffects.STRENGTH, 600, 1));
             world.spawnEntity(wolf);
             SUMMONS.put(wolf, now + (long) (300 * power));
+            if (SpellCaster.element != null) SUMMON_ELEMENT.put(wolf, SpellCaster.element);
             SpellCaster.spawn(world, ParticleTypes.POOF, wolf.getPos().add(0, 0.5, 0), 15, 0.4);
         }
         SpellCaster.play(player, SoundEvents.ENTITY_WOLF_HOWL);
@@ -587,6 +598,8 @@ final class Abilities {
     }
 
     static final Map<LivingEntity, Long> SUMMONS = new HashMap<>();
+    /** Стихия призванного существа: его удары накладывают эффект стихии. */
+    static final Map<LivingEntity, Element> SUMMON_ELEMENT = new HashMap<>();
 
     static boolean dash(ServerPlayerEntity player, float power) {
         Vec3d look = player.getRotationVec(1.0F);
@@ -662,6 +675,7 @@ final class Abilities {
         golem.setPlayerCreated(true);
         world.spawnEntity(golem);
         SUMMONS.put(golem, now + (long) (400 * power));
+        if (SpellCaster.element != null) SUMMON_ELEMENT.put(golem, SpellCaster.element);
         SpellCaster.play(player, SoundEvents.ENTITY_EVOKER_PREPARE_SUMMON);
         return true;
     }

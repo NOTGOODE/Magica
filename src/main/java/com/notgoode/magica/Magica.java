@@ -115,8 +115,19 @@ public class Magica implements ModInitializer {
             else coins = entity.getRandom().nextFloat() < 0.15F ? 1 : 0;
             if (coins > 0) entity.dropStack(new ItemStack(MAGIC_COIN, coins));
         });
+        // удары призванных существ несут стихию
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> {
+            Element element = Abilities.SUMMON_ELEMENT.get(source.getAttacker());
+            if (element != null && entity != source.getAttacker()
+                    && entity.getWorld() instanceof net.minecraft.server.world.ServerWorld world) {
+                element.apply(entity, world.getServer().getOverworld().getTime());
+                SpellCaster.spawn(world, element.particle(), entity.getPos().add(0, 1, 0), 20, 0.4);
+            }
+            return true;
+        });
         // призванный голем исчезает без добычи
         ServerLivingEntityEvents.ALLOW_DEATH.register((entity, source, amount) -> {
+            Abilities.SUMMON_ELEMENT.remove(entity);
             if (Abilities.SUMMONS.remove(entity) == null) return true;
             entity.discard();
             return false;
