@@ -374,6 +374,35 @@ final class Abilities {
         });
     }
 
+    /** Водяная стена: 16 блоков расходятся кольцом, вокруг брызги и капли. */
+    static void wave(ServerPlayerEntity player, float power, long now) {
+        ServerWorld world = player.getServerWorld();
+        Vec3d center = player.getPos();
+        BlockState skin = block(SpellCaster.element == null ? "water_magic" : SpellCaster.element.blockName);
+        Entity[] wall = new Entity[16];
+        for (int i = 0; i < wall.length; i++) {
+            wall[i] = Visuals.show(world, skin, center.add(0, 0.6, 0), 1.6F, 1.2F, 1.6F, 25);
+        }
+        schedule(time -> {
+            long age = time - now;
+            if (age > 10 || !valid(player, world)) {
+                for (Entity part : wall) Visuals.remove(part);
+                return false;
+            }
+            double radius = 0.8 + age * 0.55;
+            for (int i = 0; i < wall.length; i++) {
+                double angle = i * Math.PI / 8;
+                Vec3d p = center.add(Math.cos(angle) * radius, 0.6 + Math.sin(age * 0.8 + i) * 0.2,
+                        Math.sin(angle) * radius);
+                Visuals.move(wall[i], p);
+                SpellCaster.spawn(world, ParticleTypes.SPLASH, p.add(0, 0.5, 0), 10, 0.5);
+                SpellCaster.spawn(world, ParticleTypes.FALLING_WATER, p.add(0, 1.2, 0), 4, 0.4);
+                SpellCaster.spawn(world, ParticleTypes.BUBBLE_POP, p.add(0, 0.3, 0), 2, 0.3);
+            }
+            return true;
+        });
+    }
+
     static void ring(ServerWorld world, ParticleEffect particle, Vec3d center, double max, int ticks, long now) {
         TASKS.add(time -> {
             long age = time - now;

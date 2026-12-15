@@ -355,6 +355,7 @@ public final class SpellCaster {
             }
             case WAVE -> {
                 play(player, SoundEvents.ENTITY_PLAYER_SPLASH_HIGH_SPEED);
+                Abilities.wave(player, power, now);
                 spawn(world, ParticleTypes.SPLASH, player.getPos().add(0, 0.5, 0), 400, 3);
                 player.extinguish();
                 for (LivingEntity target : around(player, player.getPos(), 6)) {
