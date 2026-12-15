@@ -40,6 +40,9 @@ public class Magica implements ModInitializer {
 
     public static final Block GREAT_TABLE = table("great_spell_table");
     public static final Block ELEMENT_TABLE = table("element_table");
+    public static final Block MANA_ALTAR = Registry.register(Registries.BLOCK, Identifier.of(MOD_ID, "mana_altar"),
+            new AltarBlock(AbstractBlock.Settings.create().strength(4.0F).luminance(state -> 12)));
+    public static final Item MANA_ALTAR_ITEM = register("mana_altar", new BlockItem(MANA_ALTAR, new Item.Settings()));
 
     private static Block table(String name) {
         Block block = Registry.register(Registries.BLOCK, Identifier.of(MOD_ID, name),
@@ -79,6 +82,7 @@ public class Magica implements ModInitializer {
                     entries.add(SPELL_TABLE_ITEM);
                     entries.add(GREAT_TABLE);
                     entries.add(ELEMENT_TABLE);
+                    entries.add(MANA_ALTAR_ITEM);
                 })
                 .build());
 

@@ -58,7 +58,7 @@ final class SpellTable {
         return table == Magica.SPELL_TABLE ? 2 : 4;
     }
 
-    private static boolean pay(PlayerInventory inventory, int price) {
+    static boolean pay(PlayerInventory inventory, int price) {
         if (inventory.count(Magica.MAGIC_COIN) < price) return false;
         for (int slot = 0; slot < inventory.size() && price > 0; slot++) {
             ItemStack stack = inventory.getStack(slot);

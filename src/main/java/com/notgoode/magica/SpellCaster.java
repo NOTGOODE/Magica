@@ -44,6 +44,14 @@ import java.util.UUID;
 /** Вся серверная логика: мана, заклинания и комбо между стихиями. */
 public final class SpellCaster {
     private static final int MAX_MANA = 100;
+
+    static int maxMana(ServerPlayerEntity player) {
+        return MAX_MANA + AltarBlock.MANA_PER_LEVEL * ManaStorage.get(player.getServer()).level(player.getUuid());
+    }
+
+    static void resend(UUID player) {
+        SENT.remove(player);
+    }
     private static final float MANA_PER_TICK = 0.25F;
 
     /** Стихия и крик текущего заклинания. */
@@ -67,8 +75,9 @@ public final class SpellCaster {
 
     static int manaOf(ServerPlayerEntity player, long now) {
         Mana stored = MANA.get(player.getUuid());
-        if (player.isCreative() || stored == null) return MAX_MANA;
-        return (int) Math.min(MAX_MANA, stored.value() + (now - stored.tick()) * MANA_PER_TICK);
+        int max = maxMana(player);
+        if (player.isCreative() || stored == null) return max;
+        return (int) Math.min(max, stored.value() + (now - stored.tick()) * MANA_PER_TICK * max / MAX_MANA);
     }
 
     private static final Map<WallBlock, BlockState> ORIGINAL = new HashMap<>();
@@ -135,8 +144,11 @@ public final class SpellCaster {
             if (now % 5 == 0) {
                 for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
                     int m = manaOf(p, now);
-                    Integer last = SENT.put(p.getUuid(), m);
-                    if (last == null || last != m || now % 100 == 0) ServerPlayNetworking.send(p, new ManaPayload(m));
+                    int max = maxMana(p);
+                    Integer last = SENT.put(p.getUuid(), m + max * 1000);
+                    if (last == null || last != m + max * 1000 || now % 100 == 0) {
+                        ServerPlayNetworking.send(p, new ManaPayload(m, max));
+                    }
                 }
             }
             Visuals.tick(now);
@@ -204,11 +216,12 @@ public final class SpellCaster {
         }
         if (COOLDOWN.getOrDefault(player.getUuid(), 0L) > now) return;
 
-        Mana stored = MANA.getOrDefault(player.getUuid(), new Mana(MAX_MANA, now));
-        float mana = Math.min(MAX_MANA, stored.value() + (now - stored.tick()) * MANA_PER_TICK);
+        int max = maxMana(player);
+        Mana stored = MANA.getOrDefault(player.getUuid(), new Mana(max, now));
+        float mana = Math.min(max, stored.value() + (now - stored.tick()) * MANA_PER_TICK * max / MAX_MANA);
         // даже самая дорогая связка должна помещаться в полную шкалу
         // вырваться из магической руки можно бесплатно
-        float cost = player.isCreative() || (single == Spell.DISPEL && Abilities.isGrabbed(player)) ? 0 : Math.min(MAX_MANA,
+        float cost = player.isCreative() || (single == Spell.DISPEL && Abilities.isGrabbed(player)) ? 0 : Math.min(max,
                 actions.stream().mapToInt(s -> s.mana).sum() * (shout ? 1.3F : 1.0F));
         if (mana < cost) {
             player.sendMessage(Text.literal("Не хватает маны: " + (int) mana + "/" + (int) Math.ceil(cost)), true);
