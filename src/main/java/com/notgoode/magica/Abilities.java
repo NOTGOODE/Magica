@@ -9,6 +9,11 @@ import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.entity.passive.IronGolemEntity;
+import net.minecraft.entity.passive.WolfEntity;
+import net.minecraft.particle.ParticleEffect;
+import net.minecraft.registry.tag.EntityTypeTags;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
 import net.minecraft.particle.ParticleTypes;
 import net.minecraft.registry.Registries;
 import net.minecraft.server.network.ServerPlayerEntity;
@@ -252,7 +257,10 @@ final class Abilities {
                     target.fallDistance = 0;
                 }
             }
-            if (end) SpellCaster.spawn(world, ParticleTypes.SONIC_BOOM, center, 1, 0);
+            if (end) {
+                SpellCaster.spawn(world, ParticleTypes.SONIC_BOOM, center, 1, 0);
+                Impact.apply(player, SpellCaster.element, center, 4, power, time);
+            }
             return !end;
         });
     }
@@ -298,6 +306,7 @@ final class Abilities {
                 SpellCaster.damage(player, target, 16 * power);
                 SpellCaster.push(target, target.getPos().subtract(impact), 1.2);
             }
+            Impact.apply(player, SpellCaster.element, impact, size * 1.9, power, time);
             return false;
         });
     }
@@ -327,16 +336,33 @@ final class Abilities {
         Vec3d forward = new Vec3d(look.x, 0, look.z).normalize();
         Vec3d origin = player.getPos().add(forward.multiply(3));
         SpellCaster.play(player, SoundEvents.ENTITY_BREEZE_SHOOT);
+        Element element = SpellCaster.element;
+        BlockState skin = block(element == null ? "air_magic" : element.blockName);
+        Entity[] funnel = new Entity[6];
+        for (int i = 0; i < funnel.length; i++) {
+            float size = 0.7F + i * 0.55F;
+            funnel[i] = Visuals.show(world, skin, origin, size, 0.9F, size, 110);
+        }
         schedule(time -> {
             long age = time - now;
-            if (!valid(player, world) || age > 100) return false;
+            if (!valid(player, world) || age > 100) {
+                for (Entity part : funnel) Visuals.remove(part);
+                Vec3d end = origin.add(forward.multiply(age * 0.15));
+                Impact.apply(player, SpellCaster.element, end, 3.5, power, time);
+                return false;
+            }
             Vec3d center = origin.add(forward.multiply(age * 0.15));
-            for (int i = 0; i < 30; i++) {
-                double h = i * 0.2;
+            for (int i = 0; i < funnel.length; i++) {
+                Visuals.move(funnel[i], center.add(Math.cos(age * 0.5 + i) * 0.2, 0.45 + i * 0.9,
+                        Math.sin(age * 0.5 + i) * 0.2));
+            }
+            for (int i = 0; i < 40; i++) {
+                double h = i * 0.16;
                 double angle = age * 0.6 + i * 0.7;
-                double r = 0.4 + h * 0.3;
-                SpellCaster.spawn(world, ParticleTypes.CLOUD,
-                        center.add(Math.cos(angle) * r, h, Math.sin(angle) * r), 1, 0);
+                double r = 0.5 + h * 0.35;
+                Vec3d p = center.add(Math.cos(angle) * r, h, Math.sin(angle) * r);
+                SpellCaster.spawn(world, ParticleTypes.CLOUD, p, 2, 0.05);
+                if (i % 4 == 0) SpellCaster.spawn(world, ParticleTypes.POOF, p, 1, 0.1);
             }
             for (LivingEntity target : SpellCaster.around(player, center.add(0, 2, 0), 4)) {
                 Vec3d in = center.subtract(target.getPos());
@@ -346,6 +372,156 @@ final class Abilities {
             }
             return true;
         });
+    }
+
+    static void ring(ServerWorld world, ParticleEffect particle, Vec3d center, double max, int ticks, long now) {
+        TASKS.add(time -> {
+            long age = time - now;
+            if (age > ticks) return false;
+            double radius = max * (age + 1) / ticks;
+            for (int i = 0; i < 48; i++) {
+                double angle = i * Math.PI / 24;
+                SpellCaster.spawn(world, particle, center.add(Math.cos(angle) * radius, 0.15, Math.sin(angle) * radius),
+                        1, 0.03);
+            }
+            return true;
+        });
+    }
+
+    private static ParticleEffect particleOf(ParticleEffect fallback) {
+        return SpellCaster.element != null ? SpellCaster.element.particle() : fallback;
+    }
+
+    static void nova(ServerPlayerEntity player, float power, long now) {
+        Vec3d center = player.getPos();
+        SpellCaster.play(player, SoundEvents.ENTITY_WARDEN_SONIC_BOOM);
+        for (LivingEntity target : SpellCaster.around(player, center, 7)) {
+            SpellCaster.damage(player, target, 7 * power);
+            SpellCaster.push(target, target.getPos().subtract(center), 1.8 * power);
+        }
+        ring(player.getServerWorld(), particleOf(ParticleTypes.END_ROD), center, 7, 10, now);
+        ring(player.getServerWorld(), ParticleTypes.POOF, center, 5, 8, now);
+    }
+
+    static void laser(ServerPlayerEntity player, float power, long now) {
+        ServerWorld world = player.getServerWorld();
+        ParticleEffect particle = particleOf(ParticleTypes.END_ROD);
+        schedule(time -> {
+            long age = time - now;
+            if (age > 40 || !valid(player, world)) return false;
+            LivingEntity target = SpellCaster.beam(player, 28, particle,
+                    age % 10 == 0 ? SoundEvents.ENTITY_GUARDIAN_ATTACK : null);
+            if (target != null && age % 4 == 0) SpellCaster.damage(player, target, 2.5F * power);
+            if (age % 10 == 0) Impact.apply(player, SpellCaster.element, SpellCaster.focus, 1.5, power, time);
+            return true;
+        });
+    }
+
+    static void zone(ServerPlayerEntity player, float power, long now) {
+        ServerWorld world = player.getServerWorld();
+        Vec3d center = player.raycast(30, 1.0F, false).getPos();
+        ParticleEffect particle = particleOf(ParticleTypes.WITCH);
+        SpellCaster.play(player, SoundEvents.BLOCK_BELL_USE);
+        schedule(time -> {
+            long age = time - now;
+            if (age > 120 || !valid(player, world)) return false;
+            for (int i = 0; i < 24; i++) {
+                double angle = i * Math.PI / 12;
+                SpellCaster.spawn(world, particle, center.add(Math.cos(angle) * 4, 0.2, Math.sin(angle) * 4), 1, 0.03);
+            }
+            SpellCaster.spawn(world, particle, center.add(0, 0.6, 0), 6, 2.5);
+            if (age % 20 == 10) {
+                for (LivingEntity target : SpellCaster.around(player, center, 4.5)) {
+                    SpellCaster.damage(player, target, 3 * power);
+                    target.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, 40, 1));
+                }
+            }
+            if (age % 40 == 20) Impact.apply(player, SpellCaster.element, center, 3, power, time);
+            return true;
+        });
+    }
+
+    static boolean hook(ServerPlayerEntity player, float power) {
+        LivingEntity target = SpellCaster.beam(player, 24, ParticleTypes.CRIT,
+                SoundEvents.ENTITY_FISHING_BOBBER_RETRIEVE);
+        if (target == null) return false;
+        Vec3d pull = player.getEyePos().subtract(target.getPos()).normalize().multiply(1.8 * power);
+        target.setVelocity(pull.x, pull.y + 0.3, pull.z);
+        target.velocityModified = true;
+        SpellCaster.damage(player, target, 2 * power);
+        return true;
+    }
+
+    static void pillar(ServerPlayerEntity player, float power, long now) {
+        ServerWorld world = player.getServerWorld();
+        BlockPos base = BlockPos.ofFloored(player.raycast(24, 1.0F, false).getPos()
+                .add(player.getRotationVec(1.0F).multiply(0.05)));
+        BlockState state = Impact.wallState(SpellCaster.element);
+        for (LivingEntity target : SpellCaster.around(player, base.toCenterPos(), 2.5)) {
+            SpellCaster.damage(player, target, 6 * power);
+            target.setVelocity(0, 1.3, 0);
+            target.velocityModified = true;
+        }
+        int height = Math.round(4 * power);
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                for (int h = 1; h <= height; h++) {
+                    BlockPos pos = base.add(dx, h, dz);
+                    if (world.getBlockState(pos).isReplaceable() && Terrain.canEdit(player, pos)
+                            && world.getOtherEntities(null, new Box(pos), e -> e instanceof LivingEntity).isEmpty()) {
+                        SpellCaster.temporary(world, pos, state, now + 160);
+                    }
+                }
+            }
+        }
+        SpellCaster.spawn(world, ParticleTypes.CAMPFIRE_COSY_SMOKE, base.toCenterPos().add(0, 1, 0), 30, 1);
+        SpellCaster.play(player, SoundEvents.BLOCK_STONE_PLACE);
+    }
+
+    static void wolves(ServerPlayerEntity player, float power, long now) {
+        ServerWorld world = player.getServerWorld();
+        int count = Math.min(5, Math.round(2 * power));
+        for (int i = 0; i < count; i++) {
+            WolfEntity wolf = EntityType.WOLF.create(world);
+            if (wolf == null) continue;
+            wolf.refreshPositionAndAngles(player.getX() + world.random.nextDouble() * 2 - 1, player.getY(),
+                    player.getZ() + world.random.nextDouble() * 2 - 1, 0, 0);
+            wolf.setOwner(player);
+            wolf.addStatusEffect(new StatusEffectInstance(StatusEffects.STRENGTH, 600, 1));
+            world.spawnEntity(wolf);
+            SUMMONS.put(wolf, now + (long) (300 * power));
+            SpellCaster.spawn(world, ParticleTypes.POOF, wolf.getPos().add(0, 0.5, 0), 15, 0.4);
+        }
+        SpellCaster.play(player, SoundEvents.ENTITY_WOLF_HOWL);
+    }
+
+    static void berserk(ServerPlayerEntity player, float power) {
+        int ticks = (int) (200 * power);
+        player.addStatusEffect(new StatusEffectInstance(StatusEffects.STRENGTH, ticks, 1));
+        player.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, ticks, 1));
+        SpellCaster.spawn(player.getServerWorld(), ParticleTypes.ANGRY_VILLAGER, player.getPos().add(0, 2, 0), 12, 0.5);
+        SpellCaster.play(player, SoundEvents.ENTITY_RAVAGER_ROAR);
+    }
+
+    static void flash(ServerPlayerEntity player, float power) {
+        SpellCaster.play(player, SoundEvents.ENTITY_FIREWORK_ROCKET_LARGE_BLAST);
+        SpellCaster.spawn(player.getServerWorld(), ParticleTypes.END_ROD, player.getPos().add(0, 1, 0), 200, 3);
+        for (LivingEntity target : SpellCaster.around(player, player.getPos(), 10)) {
+            target.addStatusEffect(new StatusEffectInstance(StatusEffects.BLINDNESS, 100, 0));
+            target.addStatusEffect(new StatusEffectInstance(StatusEffects.GLOWING, 160, 0));
+            if (target.getType().isIn(EntityTypeTags.UNDEAD)) SpellCaster.damage(player, target, 8 * power);
+        }
+    }
+
+    static void grow(ServerPlayerEntity player, float power) {
+        ServerWorld world = player.getServerWorld();
+        int r = Math.min(8, Math.round(5 * power));
+        Impact.grow(world, player.getBlockPos(), r, 80, 0.6);
+        player.heal(4 * power);
+        for (LivingEntity target : SpellCaster.around(player, player.getPos(), 8)) {
+            if (target instanceof ServerPlayerEntity) target.heal(4 * power);
+        }
+        SpellCaster.play(player, SoundEvents.ITEM_BONE_MEAL_USE);
     }
 
     static void gravity(ServerPlayerEntity player, float power) {

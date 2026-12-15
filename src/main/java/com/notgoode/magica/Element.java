@@ -10,7 +10,8 @@ import net.minecraft.particle.ParticleTypes;
 public enum Element {
     FIRE("Огонь", "fire_magic"), WATER("Вода", "water_magic"), AIR("Воздух", "air_magic"),
     EARTH("Земля", "earth_magic"), LIGHTNING("Молния", "lightning_magic"), ICE("Лёд", "ice_magic"),
-    SHADOW("Тьма", "shadow_magic");
+    SHADOW("Тьма", "shadow_magic"), MAGMA("Магма", "magma_magic"), NATURE("Природа", "nature_magic"),
+    LIGHT("Свет", "light_magic");
 
     public final String title;
     public final String blockName;
@@ -29,6 +30,9 @@ public enum Element {
             case LIGHTNING -> ParticleTypes.ELECTRIC_SPARK;
             case ICE -> ParticleTypes.SNOWFLAKE;
             case SHADOW -> ParticleTypes.SQUID_INK;
+            case MAGMA -> ParticleTypes.LAVA;
+            case NATURE -> ParticleTypes.SPORE_BLOSSOM_AIR;
+            case LIGHT -> ParticleTypes.END_ROD;
         };
     }
 
@@ -50,6 +54,18 @@ public enum Element {
             case SHADOW -> {
                 target.addStatusEffect(new StatusEffectInstance(StatusEffects.DARKNESS, 100, 0));
                 target.addStatusEffect(new StatusEffectInstance(StatusEffects.WITHER, 60, 0));
+            }
+            case MAGMA -> {
+                target.setOnFireFor(6);
+                target.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, 40, 1));
+            }
+            case NATURE -> {
+                target.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, 60, 2));
+                target.addStatusEffect(new StatusEffectInstance(StatusEffects.POISON, 60, 0));
+            }
+            case LIGHT -> {
+                target.addStatusEffect(new StatusEffectInstance(StatusEffects.BLINDNESS, 60, 0));
+                target.addStatusEffect(new StatusEffectInstance(StatusEffects.GLOWING, 100, 0));
             }
         }
     }

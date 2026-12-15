@@ -37,7 +37,7 @@ public class SpellTableScreen extends Screen {
     @Override
     protected void init() {
         create = null;
-        int columns = 5;
+        int columns = 6;
         int w = Math.min(90, (width - 10) / columns);
         int left = width / 2 - w * columns / 2;
 
@@ -63,9 +63,10 @@ public class SpellTableScreen extends Screen {
             Spell[] spells = Spell.values();
             for (int i = 0; i < spells.length; i++) {
                 Spell spell = spells[i];
-                String mark = selected.contains(spell) ? "§a" + (selected.indexOf(spell) + 1) + ". " : "";
+                long times = selected.stream().filter(s -> s == spell).count();
+                String mark = times > 0 ? "§a" + times + "× " : "";
                 addDrawableChild(ButtonWidget.builder(Text.literal(mark + spell.title), b -> {
-                    if (!selected.remove(spell) && selected.size() < maxActions()) selected.add(spell);
+                    if (selected.size() < maxActions()) selected.add(spell);
                     clearAndInit();
                 }).dimensions(left + i % columns * w, 19 + i / columns * 15, w - 1, 14).build());
             }
@@ -95,6 +96,10 @@ public class SpellTableScreen extends Screen {
             }).dimensions(width / 2 - 60, y + 34, 120, 20).build());
             updateCreate();
 
+            addDrawableChild(ButtonWidget.builder(Text.literal("Убрать последнее"), b -> {
+                if (!selected.isEmpty()) selected.remove(selected.size() - 1);
+                clearAndInit();
+            }).dimensions(width / 2 + 65, y + 34, 105, 20).build());
             if (client.world.getBlockState(pos).isOf(Magica.ELEMENT_TABLE)) {
                 addDrawableChild(ButtonWidget.builder(
                         Text.literal("Стихия: " + (element == null ? "нет" : element.title)), b -> {
@@ -109,6 +114,18 @@ public class SpellTableScreen extends Screen {
             showMine = !showMine;
             clearAndInit();
         }).dimensions(width / 2 - 60, height - 22, 120, 20).build());
+    }
+
+    private String summary() {
+        if (selected.isEmpty()) return "ничего (одно действие можно брать несколько раз)";
+        StringBuilder text = new StringBuilder();
+        for (Spell spell : selected.stream().distinct().toList()) {
+            long times = selected.stream().filter(s -> s == spell).count();
+            if (text.length() > 0) text.append(", ");
+            text.append(spell.title);
+            if (times > 1) text.append(" ×").append(times);
+        }
+        return text.toString();
     }
 
     private int maxActions() {
@@ -129,12 +146,13 @@ public class SpellTableScreen extends Screen {
         context.drawCenteredTextWithShadow(textRenderer,
                 showMine ? "Нажмите на заклинание, чтобы удалить" : "Выберите действия (до " + maxActions() + ")", width / 2, 9, 0xFFFFFF);
         if (showMine) return;
-        int y = 21 + (Spell.values().length + 4) / 5 * 15;
+        int y = 21 + (Spell.values().length + 5) / 6 * 15;
         int have = client.player == null ? 0 : client.player.getInventory().count(Magica.MAGIC_COIN);
         String info = "Цена: " + CustomSpells.price(custom()) + " монет, у вас: " + have;
         if (!word.isEmpty() && !CustomSpells.isValidWord(word)) info = "Слово: по-русски, до 3 слов, не занятое модом";
         context.drawCenteredTextWithShadow(textRenderer, info, width / 2, y + 22, 0xFFD050);
-        context.drawCenteredTextWithShadow(textRenderer, status, width / 2, y + 58, 0xCCCCCC);
+        context.drawCenteredTextWithShadow(textRenderer, status, width / 2, y + 72, 0xCCCCCC);
+        context.drawCenteredTextWithShadow(textRenderer, "Выбрано: " + summary(), width / 2, y + 60, 0xA0E0FF);
     }
 
     @Override

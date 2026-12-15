@@ -3,7 +3,10 @@ package com.notgoode.magica;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
+import net.minecraft.block.Block;
+import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.LightningEntity;
@@ -30,7 +33,10 @@ import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 
+import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -41,7 +47,41 @@ public final class SpellCaster {
     private static final float MANA_PER_TICK = 0.25F;
 
     /** Стихия и крик текущего заклинания. */
+    static Vec3d focus = Vec3d.ZERO;
     static Element element;
+
+    private static final Set<Spell> SELF = EnumSet.of(Spell.SHIELD, Spell.LEAP, Spell.DASH, Spell.BLINK,
+            Spell.INVISIBILITY, Spell.DOME, Spell.WAVE, Spell.FLATTEN, Spell.TIME_STOP, Spell.GUARDIAN,
+            Spell.BERSERK, Spell.NOVA, Spell.FLASH, Spell.WOLVES, Spell.GROW);
+    private static final Set<Spell> SUPPORT = EnumSet.of(Spell.SHIELD, Spell.LEAP, Spell.DASH, Spell.BLINK,
+            Spell.INVISIBILITY, Spell.DOME, Spell.GUARDIAN, Spell.BERSERK, Spell.WOLVES, Spell.HEAL);
+    private static final Set<Spell> MOVE = EnumSet.of(Spell.LEAP, Spell.DASH, Spell.BLINK);
+    /** Заклинания, которые сами рисуют луч. */
+    private static final Set<Spell> BEAMS = EnumSet.of(Spell.WATER_JET, Spell.ICE, Spell.LIFT, Spell.HAND,
+            Spell.DISPEL, Spell.LIGHTNING, Spell.ROCK, Spell.HEAL, Spell.CHAIN, Spell.SWAP, Spell.DRAIN,
+            Spell.ROOTS, Spell.LASER, Spell.HOOK);
+    /** Стихия срабатывает позже или сама в процессе. */
+    private static final Set<Spell> LATE = EnumSet.of(Spell.METEOR, Spell.STARFALL, Spell.BLACK_HOLE,
+            Spell.TORNADO, Spell.ZONE, Spell.LASER);
+    private static final Map<UUID, Integer> SENT = new HashMap<>();
+
+    static int manaOf(ServerPlayerEntity player, long now) {
+        Mana stored = MANA.get(player.getUuid());
+        if (player.isCreative() || stored == null) return MAX_MANA;
+        return (int) Math.min(MAX_MANA, stored.value() + (now - stored.tick()) * MANA_PER_TICK);
+    }
+
+    private static final Map<WallBlock, BlockState> ORIGINAL = new HashMap<>();
+    private static final Map<WallBlock, Block> PLACED = new HashMap<>();
+
+    /** Ставит блок на время, потом возвращает то, что там было. */
+    static void temporary(ServerWorld world, BlockPos pos, BlockState state, long until) {
+        WallBlock key = new WallBlock(world, pos.toImmutable());
+        if (!ORIGINAL.containsKey(key)) ORIGINAL.put(key, world.getBlockState(pos));
+        PLACED.put(key, state.getBlock());
+        world.setBlockState(pos, state);
+        WALLS.put(key, until);
+    }
     static boolean shouted;
 
     static void soak(Entity target, long until) {
@@ -92,6 +132,13 @@ public final class SpellCaster {
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             long now = server.getOverworld().getTime();
             Abilities.tick(now);
+            if (now % 5 == 0) {
+                for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
+                    int m = manaOf(p, now);
+                    Integer last = SENT.put(p.getUuid(), m);
+                    if (last == null || last != m || now % 100 == 0) ServerPlayNetworking.send(p, new ManaPayload(m));
+                }
+            }
             Visuals.tick(now);
             showStates(server, now);
             WALLS.entrySet().removeIf(entry -> {
@@ -113,6 +160,7 @@ public final class SpellCaster {
             return true;
         });
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+            SENT.clear();
             Abilities.stopAll();
             Visuals.clear();
             WALLS.keySet().forEach(SpellCaster::removeWall);
@@ -125,8 +173,10 @@ public final class SpellCaster {
     }
 
     private static void removeWall(WallBlock block) {
-        if (block.world().getBlockState(block.pos()).isOf(Blocks.COBBLESTONE)) {
-            block.world().setBlockState(block.pos(), Blocks.AIR.getDefaultState());
+        BlockState original = ORIGINAL.remove(block);
+        Block placed = PLACED.remove(block);
+        if (original != null && placed != null && block.world().getBlockState(block.pos()).isOf(placed)) {
+            block.world().setBlockState(block.pos(), original);
         }
     }
 
@@ -170,30 +220,76 @@ public final class SpellCaster {
                 + " §7| мана " + (int) (mana - cost)), true);
 
         boolean worked = false;
-        for (Spell spell : actions) {
+        shouted = shout;
+        // одно и то же действие несколько раз делает заклинание сильнее
+        Map<Spell, Integer> counts = new LinkedHashMap<>();
+        for (Spell spell : actions) counts.merge(spell, 1, Integer::sum);
+        for (Map.Entry<Spell, Integer> entry : counts.entrySet()) {
+            Spell spell = entry.getKey();
+            float power = (shout ? 1.5F : 1.0F) * (1 + 0.6F * (entry.getValue() - 1));
             element = custom.element();
-            shouted = shout;
+            Vec3d start = player.getPos();
+            focus = SELF.contains(spell) ? start : player.raycast(40, 1.0F, false).getPos();
             flourish(player, spell);
-            worked |= perform(player, spell, shout ? 1.5F : 1.0F, now);
+            boolean ok = perform(player, spell, power, now);
+            worked |= ok;
+            if (ok) aftermath(player, spell, power, now, start);
         }
         element = null;
         if (!worked) refund(player, cost);
     }
 
-    /** Кольца частиц вокруг заклинателя при любом действии. */
-    private static void flourish(ServerPlayerEntity player, Spell spell) {
-        ParticleEffect particle = element != null ? element.particle() : switch (spell) {
+    static ParticleEffect defaultParticle(Spell spell) {
+        return switch (spell) {
             case FIREBALL, FLAME, BLAST, METEOR, STARFALL -> ParticleTypes.FLAME;
             case WATER_JET, WAVE -> ParticleTypes.SPLASH;
             case ICE, SPIKES -> ParticleTypes.SNOWFLAKE;
             case GUST, LEAP, DASH, TORNADO -> ParticleTypes.CLOUD;
             case LIGHTNING, CHAIN -> ParticleTypes.ELECTRIC_SPARK;
-            case ROCK, WALL, HILL, PIT, DRILL, BRIDGE, FLATTEN, QUAKE, ROOTS -> ParticleTypes.COMPOSTER;
+            case ROCK, WALL, HILL, PIT, DRILL, BRIDGE, FLATTEN, QUAKE, ROOTS, PILLAR -> ParticleTypes.COMPOSTER;
             case BLACK_HOLE, SWAP, BLINK, GRAVITY -> ParticleTypes.PORTAL;
-            case POISON, DRAIN -> ParticleTypes.WITCH;
-            case HEAL -> ParticleTypes.HAPPY_VILLAGER;
+            case POISON, DRAIN, ZONE, HAND -> ParticleTypes.WITCH;
+            case HEAL, GROW -> ParticleTypes.HAPPY_VILLAGER;
+            case NOVA, LASER, FLASH, LIFT, DISPEL, TIME_STOP, DOME -> ParticleTypes.END_ROD;
+            case HOOK -> ParticleTypes.CRIT;
+            case WOLVES -> ParticleTypes.POOF;
+            case BERSERK -> ParticleTypes.ANGRY_VILLAGER;
             default -> ParticleTypes.ENCHANT;
         };
+    }
+
+    /** Частицы в точке цели, линия до неё, кольцо волны и действие стихии. */
+    private static void aftermath(ServerPlayerEntity player, Spell spell, float power, long now, Vec3d start) {
+        ServerWorld world = player.getServerWorld();
+        Vec3d at = SELF.contains(spell) ? player.getPos() : focus;
+        ParticleEffect particle = element != null ? element.particle() : defaultParticle(spell);
+        double radius = Impact.radius(spell, power);
+        spawn(world, particle, at.add(0, 0.6, 0), 30, 0.5);
+        for (int i = 0; i < 20; i++) {
+            double angle = i * Math.PI / 10;
+            spawn(world, particle, at.add(Math.cos(angle) * radius * 0.7, 0.2, Math.sin(angle) * radius * 0.7), 1, 0.05);
+        }
+        if (!SELF.contains(spell) && !BEAMS.contains(spell)) {
+            Vec3d from = player.getEyePos().add(0, -0.2, 0);
+            Vec3d step = at.subtract(from);
+            int points = (int) Math.min(60, step.length() * 2);
+            for (int i = 2; i <= points; i++) spawn(world, particle, from.add(step.multiply((double) i / points)), 1, 0.05);
+        }
+        if (spell == Spell.WAVE || spell == Spell.FLATTEN || spell == Spell.QUAKE) {
+            Abilities.ring(world, particle, at, radius + 1, 10, now);
+        }
+        if (element == null) return;
+        if (SUPPORT.contains(spell)) Impact.buff(player, element, (int) (200 * power));
+        if (MOVE.contains(spell)) {
+            Impact.apply(player, element, start, 1.5, power, now);
+        } else if (!SUPPORT.contains(spell) && !LATE.contains(spell)) {
+            Impact.apply(player, element, at, radius, power, now);
+        }
+    }
+
+    /** Кольца частиц вокруг заклинателя при любом действии. */
+    private static void flourish(ServerPlayerEntity player, Spell spell) {
+        ParticleEffect particle = element != null ? element.particle() : defaultParticle(spell);
         for (int i = 0; i < 24; i++) {
             double angle = i * Math.PI / 12;
             spawn(player.getServerWorld(), particle,
@@ -342,8 +438,7 @@ public final class SpellCaster {
                         BlockPos pos = center.offset(facing.rotateYClockwise(), side).up(up);
                         if (world.getBlockState(pos).isAir() && world.canPlayerModifyAt(player, pos)
                                 && player.canModifyBlocks()) {
-                            world.setBlockState(pos, Blocks.COBBLESTONE.getDefaultState());
-                            WALLS.put(new WallBlock(world, pos.toImmutable()), now + (long) (200 * power));
+                            temporary(world, pos.toImmutable(), Impact.wallState(element), now + (long) (200 * power));
                         }
                     }
                 }
@@ -360,6 +455,17 @@ public final class SpellCaster {
             case METEOR -> Abilities.meteor(player, power, now);
             case TIME_STOP -> Abilities.timeStop(player, power, now);
             case HEAL -> Abilities.heal(player, power);
+            case NOVA -> Abilities.nova(player, power, now);
+            case LASER -> Abilities.laser(player, power, now);
+            case ZONE -> Abilities.zone(player, power, now);
+            case HOOK -> {
+                return Abilities.hook(player, power);
+            }
+            case PILLAR -> Abilities.pillar(player, power, now);
+            case WOLVES -> Abilities.wolves(player, power, now);
+            case BERSERK -> Abilities.berserk(player, power);
+            case FLASH -> Abilities.flash(player, power);
+            case GROW -> Abilities.grow(player, power);
             case DASH -> Abilities.dash(player, power);
             case SPIKES -> Abilities.spikes(player, power);
             case CHAIN -> {
@@ -461,6 +567,7 @@ public final class SpellCaster {
                 e -> e instanceof LivingEntity && e.isAlive() && !e.isSpectator(),
                 start.squaredDistanceTo(end));
         Vec3d stop = hit != null ? hit.getEntity().getBoundingBox().getCenter() : end;
+        focus = stop;
         Vec3d step = stop.subtract(start);
         int points = (int) (step.length() * 2);
         for (int i = 2; i <= points; i++) {
@@ -478,6 +585,7 @@ public final class SpellCaster {
     }
 
     static void play(ServerPlayerEntity player, SoundEvent sound) {
+        if (sound == null) return;
         World world = player.getWorld();
         world.playSound(null, player.getX(), player.getY(), player.getZ(), sound, SoundCategory.PLAYERS, 1.0F, 1.0F);
     }

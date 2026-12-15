@@ -18,7 +18,7 @@ import net.minecraft.world.explosion.ExplosionBehavior;
 
 /** Всё, что меняет блоки. Сундуки, столы и неразрушимые блоки не трогаются. */
 final class Terrain {
-    private static boolean canEdit(ServerPlayerEntity player, BlockPos pos) {
+    static boolean canEdit(ServerPlayerEntity player, BlockPos pos) {
         ServerWorld world = player.getServerWorld();
         BlockState state = world.getBlockState(pos);
         return !world.isOutOfHeightLimit(pos) && player.canModifyBlocks() && world.canPlayerModifyAt(player, pos)

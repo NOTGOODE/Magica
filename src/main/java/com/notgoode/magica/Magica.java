@@ -50,7 +50,8 @@ public class Magica implements ModInitializer {
 
     /** Блоки без предметов: из них состоят 3D-эффекты. */
     public static final String[] EFFECT_BLOCKS = {"meteor_core", "void_core", "hand_magic", "fire_magic",
-            "water_magic", "air_magic", "earth_magic", "lightning_magic", "ice_magic", "shadow_magic"};
+            "water_magic", "air_magic", "earth_magic", "lightning_magic", "ice_magic", "shadow_magic",
+            "magma_magic", "nature_magic", "light_magic"};
 
     static {
         for (String name : EFFECT_BLOCKS) {
@@ -95,6 +96,7 @@ public class Magica implements ModInitializer {
                                     return 1;
                                 }))));
 
+        PayloadTypeRegistry.playS2C().register(ManaPayload.ID, ManaPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(SyncPayload.ID, SyncPayload.CODEC);
         PayloadTypeRegistry.playC2S().register(TablePayload.ID, TablePayload.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(TablePayload.ID, (payload, context) ->

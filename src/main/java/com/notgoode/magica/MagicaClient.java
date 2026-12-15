@@ -4,6 +4,7 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.blockrenderlayer.v1.BlockRenderLayerMap;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
@@ -25,6 +26,7 @@ import java.util.Map;
 public class MagicaClient implements ClientModInitializer {
     private final VoiceRecognizer voice = new VoiceRecognizer();
     private boolean held;
+    static volatile int mana = 100;
     /** Свои заклинания, присланные сервером. */
     static volatile Map<String, CustomSpells.Custom> customSpells = Map.of();
 
@@ -49,6 +51,20 @@ public class MagicaClient implements ClientModInitializer {
             BlockRenderLayerMap.INSTANCE.putBlock(
                     Registries.BLOCK.get(Identifier.of(Magica.MOD_ID, name)), RenderLayer.getTranslucent());
         }
+        ClientPlayNetworking.registerGlobalReceiver(ManaPayload.ID, (payload, context) -> mana = payload.mana());
+        HudRenderCallback.EVENT.register((context, tickCounter) -> {
+            MinecraftClient client = MinecraftClient.getInstance();
+            if (client.player == null || client.options.hudHidden) return;
+            boolean staff = client.player.getMainHandStack().isOf(Magica.MAGIC_STAFF)
+                    || client.player.getOffHandStack().isOf(Magica.MAGIC_STAFF);
+            if (!staff && mana >= 100) return;
+            int x = context.getScaledWindowWidth() / 2 + 10;
+            int y = context.getScaledWindowHeight() - 59;
+            context.fill(x - 1, y - 1, x + 82, y + 10, 0xFF0A0A24);
+            context.fill(x, y, x + 81, y + 9, 0xFF1C2250);
+            context.fill(x, y, x + 81 * mana / 100, y + 9, mana < 25 ? 0xFFE04040 : 0xFF3A6BFF);
+            context.drawCenteredTextWithShadow(client.textRenderer, "Мана " + mana, x + 40, y + 1, 0xFFFFFF);
+        });
         ClientPlayNetworking.registerGlobalReceiver(SyncPayload.ID, (payload, context) -> {
             customSpells = CustomSpells.parse(payload.spells());
             if (context.client().currentScreen instanceof SpellTableScreen screen) {
