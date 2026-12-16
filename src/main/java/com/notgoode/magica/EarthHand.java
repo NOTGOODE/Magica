@@ -130,8 +130,8 @@ final class EarthHand {
         HOLDS.remove(player.getUuid(), hold);
         ServerWorld world = hold.world;
         for (Entity display : hold.displays) Visuals.remove(display);
-        BlockPos ground = groundBelow(world, hold.position);
-        if (ground == null) ground = player.getBlockPos().down();
+        BlockPos found = groundBelow(world, hold.position);
+        BlockPos ground = found != null ? found : player.getBlockPos().down();
         Vec3d center = ground.up().toCenterPos();
 
         List<BlockPos> columns = new ArrayList<>();
