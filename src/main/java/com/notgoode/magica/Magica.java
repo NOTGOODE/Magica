@@ -43,6 +43,9 @@ public class Magica implements ModInitializer {
     public static final Block MANA_ALTAR = Registry.register(Registries.BLOCK, Identifier.of(MOD_ID, "mana_altar"),
             new AltarBlock(AbstractBlock.Settings.create().strength(4.0F).luminance(state -> 12)));
     public static final Item MANA_ALTAR_ITEM = register("mana_altar", new BlockItem(MANA_ALTAR, new Item.Settings()));
+    public static final Block CONSTRUCTOR = Registry.register(Registries.BLOCK, Identifier.of(MOD_ID, "constructor_table"),
+            new ConstructorBlock(AbstractBlock.Settings.create().strength(5.0F).luminance(state -> 14)));
+    public static final Item CONSTRUCTOR_ITEM = register("constructor_table", new BlockItem(CONSTRUCTOR, new Item.Settings()));
 
     private static Block table(String name) {
         Block block = Registry.register(Registries.BLOCK, Identifier.of(MOD_ID, name),
@@ -83,6 +86,7 @@ public class Magica implements ModInitializer {
                     entries.add(GREAT_TABLE);
                     entries.add(ELEMENT_TABLE);
                     entries.add(MANA_ALTAR_ITEM);
+                    entries.add(CONSTRUCTOR_ITEM);
                 })
                 .build());
 
@@ -101,13 +105,20 @@ public class Magica implements ModInitializer {
                                 }))));
 
         PayloadTypeRegistry.playS2C().register(ManaPayload.ID, ManaPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(ConstructorSyncPayload.ID, ConstructorSyncPayload.CODEC);
+        PayloadTypeRegistry.playC2S().register(ConstructorPayload.ID, ConstructorPayload.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(ConstructorPayload.ID, (payload, context) ->
+                ConstructorLogic.handle(context.player(), payload));
         PayloadTypeRegistry.playS2C().register(SyncPayload.ID, SyncPayload.CODEC);
         PayloadTypeRegistry.playC2S().register(TablePayload.ID, TablePayload.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(TablePayload.ID, (payload, context) ->
                 SpellTable.handle(context.player(), payload));
-        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
-                sender.sendPacket(new SyncPayload(SpellStorage.get(server).of(handler.player.getUuid()),
-                        false, BlockPos.ORIGIN)));
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
+            sender.sendPacket(new SyncPayload(SpellStorage.get(server).of(handler.player.getUuid()),
+                    false, BlockPos.ORIGIN));
+            sender.sendPacket(new ConstructorSyncPayload(ConstructorStorage.get(server).of(handler.player.getUuid()),
+                    false, BlockPos.ORIGIN));
+        });
 
         // монеты магии выпадают из монстров, убитых игроком
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
@@ -121,6 +132,20 @@ public class Magica implements ModInitializer {
         });
         // удары призванных существ несут стихию
         ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> {
+            // зеркало возвращает часть урона обидчику
+            if (entity instanceof ServerPlayerEntity guarded && Abilities.MIRROR.containsKey(guarded.getUuid())
+                    && source.getAttacker() instanceof net.minecraft.entity.LivingEntity attacker && attacker != guarded
+                    && !source.isOf(net.minecraft.entity.damage.DamageTypes.THORNS)
+                    && guarded.getWorld() instanceof net.minecraft.server.world.ServerWorld mw) {
+                long t = mw.getServer().getOverworld().getTime();
+                if (Abilities.MIRROR.get(guarded.getUuid()) > t) {
+                    Element mirrored = Abilities.MIRROR_ELEMENT.get(guarded.getUuid());
+                    if (mirrored != null) mirrored.apply(attacker, t);
+                    attacker.damage(mw.getDamageSources().thorns(guarded), amount * 0.7F);
+                    SpellCaster.spawn(mw, net.minecraft.particle.ParticleTypes.ENCHANTED_HIT,
+                            attacker.getPos().add(0, 1, 0), 15, 0.4);
+                }
+            }
             Element element = Abilities.SUMMON_ELEMENT.get(source.getAttacker());
             if (element != null && entity != source.getAttacker()
                     && entity.getWorld() instanceof net.minecraft.server.world.ServerWorld world) {

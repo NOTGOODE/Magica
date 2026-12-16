@@ -189,7 +189,7 @@ public class VoiceRecognizer {
 
     private static String findSpell(String text) {
         String heard = " " + CustomSpells.normalize(text) + " ";
-        for (String word : MagicaClient.customSpells.keySet()) {
+        for (String word : MagicaClient.allWords()) {
             if (heard.contains(" " + word + " ")) return word;
         }
         for (String word : text.split(" ")) {
@@ -267,7 +267,7 @@ public class VoiceRecognizer {
         grammar.add("лёд");
         grammar.add("подъем");
         grammar.add("[unk]");
-        MagicaClient.customSpells.keySet().forEach(grammar::add);
+        MagicaClient.allWords().forEach(grammar::add);
         String word;
         String spoken;
         try (Recognizer recognizer = new Recognizer(model, RATE, toNative(grammar.toString()))) {

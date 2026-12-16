@@ -31,7 +31,7 @@ import java.util.UUID;
 
 /** Способности, в том числе длящиеся несколько секунд. */
 final class Abilities {
-    private interface Task {
+    interface Task {
         /** @return false, когда эффект закончился */
         boolean tick(long now);
     }
@@ -43,7 +43,7 @@ final class Abilities {
     private static final Map<MobEntity, Long> STOPPED = new HashMap<>();
 
     /** Длящийся эффект помнит стихию своего заклинания. */
-    private static void schedule(Task task) {
+    static void schedule(Task task) {
         Element element = SpellCaster.element;
         TASKS.add(now -> {
             SpellCaster.element = element;
@@ -59,7 +59,7 @@ final class Abilities {
         return GRABS.values().stream().anyMatch(grab -> grab.target() == entity);
     }
 
-    private static BlockState block(String name) {
+    static BlockState block(String name) {
         return Registries.BLOCK.get(Identifier.of(Magica.MOD_ID, name)).getDefaultState();
     }
 
@@ -96,7 +96,7 @@ final class Abilities {
         TASKS.clear();
     }
 
-    private static boolean valid(ServerPlayerEntity player, ServerWorld world) {
+    static boolean valid(ServerPlayerEntity player, ServerWorld world) {
         return player.isAlive() && !player.isDisconnected() && player.getServerWorld() == world;
     }
 
@@ -143,12 +143,32 @@ final class Abilities {
         for (int i = 1; i < 6; i++) {
             parts[i] = Visuals.show(grab.world(), skin, target.getPos(), 0.22F, h * (i == 5 ? 0.5F : 0.8F), 0.22F, 170);
         }
+        double[] lastY = {target.getY()};
+        long[] lastSlam = {0};
         schedule(time -> {
             if (GRABS.get(player.getUuid()) != grab || time >= grab.until() || !target.isAlive()
                     || target.getWorld() != grab.world() || !valid(player, grab.world())) {
                 GRABS.remove(player.getUuid(), grab);
                 for (Entity part : parts) Visuals.remove(part);
                 return false;
+            }
+            // сильный удар о землю наносит урон
+            double fall = lastY[0] - target.getY();
+            lastY[0] = target.getY();
+            if (fall > 0.4 && target.isOnGround() && time - lastSlam[0] > 10) {
+                lastSlam[0] = time;
+                float slam = (float) Math.min(22, 5 + (fall - 0.4) * 14);
+                BlockState floor = grab.world().getBlockState(target.getBlockPos().down());
+                SpellCaster.damage(player, target, slam);
+                SpellCaster.spawn(grab.world(), new net.minecraft.particle.BlockStateParticleEffect(ParticleTypes.BLOCK,
+                        floor.isAir() ? net.minecraft.block.Blocks.DIRT.getDefaultState() : floor),
+                        target.getPos().add(0, 0.2, 0), 40, 0.6);
+                SpellCaster.spawn(grab.world(), ParticleTypes.EXPLOSION, target.getPos().add(0, 0.3, 0), 3, 0.4);
+                SpellCaster.play(player, SoundEvents.BLOCK_ANVIL_LAND);
+                player.sendMessage(Text.literal("§6Удар о землю! Урон " + (int) slam), true);
+                for (LivingEntity near : SpellCaster.around(player, target.getPos(), 3)) {
+                    if (near != target) SpellCaster.push(near, near.getPos().subtract(target.getPos()), 0.8);
+                }
             }
             Vec3d look = player.getRotationVec(1.0F);
             Vec3d wanted = player.getEyePos().add(look.multiply(grab.distance()))
@@ -598,6 +618,8 @@ final class Abilities {
     }
 
     static final Map<LivingEntity, Long> SUMMONS = new HashMap<>();
+    static final Map<UUID, Long> MIRROR = new HashMap<>();
+    static final Map<UUID, Element> MIRROR_ELEMENT = new HashMap<>();
     /** Стихия призванного существа: его удары накладывают эффект стихии. */
     static final Map<LivingEntity, Element> SUMMON_ELEMENT = new HashMap<>();
 

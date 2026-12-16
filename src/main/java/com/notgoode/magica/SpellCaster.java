@@ -60,17 +60,19 @@ public final class SpellCaster {
 
     private static final Set<Spell> SELF = EnumSet.of(Spell.SHIELD, Spell.LEAP, Spell.DASH, Spell.BLINK,
             Spell.INVISIBILITY, Spell.DOME, Spell.WAVE, Spell.FLATTEN, Spell.TIME_STOP, Spell.GUARDIAN,
-            Spell.BERSERK, Spell.NOVA, Spell.FLASH, Spell.WOLVES, Spell.GROW);
+            Spell.BERSERK, Spell.NOVA, Spell.FLASH, Spell.WOLVES, Spell.GROW, Spell.MIRROR, Spell.MAGNET,
+            Spell.SANCTUARY, Spell.BLADE);
     private static final Set<Spell> SUPPORT = EnumSet.of(Spell.SHIELD, Spell.LEAP, Spell.DASH, Spell.BLINK,
             Spell.INVISIBILITY, Spell.DOME, Spell.GUARDIAN, Spell.BERSERK, Spell.WOLVES, Spell.HEAL);
     private static final Set<Spell> MOVE = EnumSet.of(Spell.LEAP, Spell.DASH, Spell.BLINK);
     /** Заклинания, которые сами рисуют луч. */
     private static final Set<Spell> BEAMS = EnumSet.of(Spell.WATER_JET, Spell.ICE, Spell.LIFT, Spell.HAND,
             Spell.DISPEL, Spell.LIGHTNING, Spell.ROCK, Spell.HEAL, Spell.CHAIN, Spell.SWAP, Spell.DRAIN,
-            Spell.ROOTS, Spell.LASER, Spell.HOOK);
+            Spell.ROOTS, Spell.LASER, Spell.HOOK, Spell.VINE, Spell.SOULS, Spell.TSUNAMI);
     /** Стихия срабатывает позже или сама в процессе. */
     private static final Set<Spell> LATE = EnumSet.of(Spell.METEOR, Spell.STARFALL, Spell.BLACK_HOLE,
-            Spell.TORNADO, Spell.ZONE, Spell.LASER);
+            Spell.TORNADO, Spell.ZONE, Spell.LASER, Spell.TSUNAMI, Spell.BLIZZARD, Spell.MINE, Spell.COLLAPSE,
+            Spell.EARTH_HAND, Spell.VINE);
     private static final Map<UUID, Integer> SENT = new HashMap<>();
 
     static int manaOf(ServerPlayerEntity player, long now) {
@@ -173,6 +175,7 @@ public final class SpellCaster {
         });
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
             SENT.clear();
+            EarthHand.releaseAll();
             Abilities.stopAll();
             Visuals.clear();
             WALLS.keySet().forEach(SpellCaster::removeWall);
@@ -196,10 +199,18 @@ public final class SpellCaster {
         if (!player.isAlive() || player.isSpectator()) return;
         String name = CustomSpells.normalize(word);
         Spell single = Spell.byWord(name);
-        CustomSpells.Custom custom = single != null ? new CustomSpells.Custom(null, List.of(single))
-                : CustomSpells.parse(SpellStorage.get(player.getServer()).of(player.getUuid())).get(name);
-        if (custom == null) return;
-        List<Spell> actions = custom.actions();
+        List<Constructor.Part> parts;
+        if (single != null) {
+            parts = List.of(new Constructor.Part(Form.FRONT, null, List.of(single)));
+        } else {
+            parts = Constructor.parse(ConstructorStorage.get(player.getServer()).of(player.getUuid())).spells.get(name);
+            if (parts == null) {
+                CustomSpells.Custom custom = CustomSpells.parse(SpellStorage.get(player.getServer())
+                        .of(player.getUuid())).get(name);
+                if (custom == null) return;
+                parts = List.of(new Constructor.Part(Form.FRONT, custom.element(), custom.actions()));
+            }
+        }
 
         ItemStack main = player.getMainHandStack();
         ItemStack off = player.getOffHandStack();
@@ -219,28 +230,41 @@ public final class SpellCaster {
         int max = maxMana(player);
         Mana stored = MANA.getOrDefault(player.getUuid(), new Mana(max, now));
         float mana = Math.min(max, stored.value() + (now - stored.tick()) * MANA_PER_TICK * max / MAX_MANA);
-        // даже самая дорогая связка должна помещаться в полную шкалу
+        float raw = 0;
+        int actionCount = 0;
+        for (Constructor.Part part : parts) {
+            raw += part.actions().stream().mapToInt(s -> s.mana).sum() * part.form().emissions;
+            actionCount += part.actions().size();
+        }
+        // даже самая дорогая связка должна помещаться в полную шкалу;
         // вырваться из магической руки можно бесплатно
-        float cost = player.isCreative() || (single == Spell.DISPEL && Abilities.isGrabbed(player)) ? 0 : Math.min(max,
-                actions.stream().mapToInt(s -> s.mana).sum() * (shout ? 1.3F : 1.0F));
+        float cost = player.isCreative() || (single == Spell.DISPEL && Abilities.isGrabbed(player)) ? 0
+                : Math.min(max, raw * (shout ? 1.3F : 1.0F));
         if (mana < cost) {
             player.sendMessage(Text.literal("Не хватает маны: " + (int) mana + "/" + (int) Math.ceil(cost)), true);
             return;
         }
         MANA.put(player.getUuid(), new Mana(mana - cost, now));
-        COOLDOWN.put(player.getUuid(), now + 20L * (actions.size() == 1 ? 1 : actions.size() + 1));
+        COOLDOWN.put(player.getUuid(), now + 20L * (actionCount == 1 ? 1 : Math.min(6, actionCount + 1)));
         player.sendMessage(Text.literal((shout ? "§6" + name.toUpperCase() + "!" : "§b" + name)
                 + " §7| мана " + (int) (mana - cost)), true);
 
         boolean worked = false;
+        for (Constructor.Part part : parts) worked |= Constructs.run(player, part, shout, now);
+        element = null;
+        if (!worked) refund(player, cost);
+    }
+
+    /** Выполняет список действий; одно и то же действие несколько раз делает заклинание сильнее. */
+    static boolean runActions(ServerPlayerEntity player, List<Spell> actions, Element elem, boolean shout, long now) {
+        boolean worked = false;
         shouted = shout;
-        // одно и то же действие несколько раз делает заклинание сильнее
         Map<Spell, Integer> counts = new LinkedHashMap<>();
         for (Spell spell : actions) counts.merge(spell, 1, Integer::sum);
         for (Map.Entry<Spell, Integer> entry : counts.entrySet()) {
             Spell spell = entry.getKey();
             float power = (shout ? 1.5F : 1.0F) * (1 + 0.6F * (entry.getValue() - 1));
-            element = custom.element();
+            element = elem;
             Vec3d start = player.getPos();
             focus = SELF.contains(spell) ? start : player.raycast(40, 1.0F, false).getPos();
             flourish(player, spell);
@@ -249,7 +273,7 @@ public final class SpellCaster {
             if (ok) aftermath(player, spell, power, now, start);
         }
         element = null;
-        if (!worked) refund(player, cost);
+        return worked;
     }
 
     static ParticleEffect defaultParticle(Spell spell) {
@@ -264,7 +288,13 @@ public final class SpellCaster {
             case POISON, DRAIN, ZONE, HAND -> ParticleTypes.WITCH;
             case HEAL, GROW -> ParticleTypes.HAPPY_VILLAGER;
             case NOVA, LASER, FLASH, LIFT, DISPEL, TIME_STOP, DOME -> ParticleTypes.END_ROD;
-            case HOOK -> ParticleTypes.CRIT;
+            case HOOK, BLADE -> ParticleTypes.CRIT;
+            case TSUNAMI -> ParticleTypes.SPLASH;
+            case BLIZZARD -> ParticleTypes.SNOWFLAKE;
+            case VINE, COLLAPSE, EARTH_HAND -> ParticleTypes.COMPOSTER;
+            case MIRROR, SANCTUARY -> ParticleTypes.END_ROD;
+            case MAGNET -> ParticleTypes.PORTAL;
+            case SOULS -> ParticleTypes.SOUL_FIRE_FLAME;
             case WOLVES -> ParticleTypes.POOF;
             case BERSERK -> ParticleTypes.ANGRY_VILLAGER;
             default -> ParticleTypes.ENCHANT;
@@ -480,6 +510,21 @@ public final class SpellCaster {
             case BERSERK -> Abilities.berserk(player, power);
             case FLASH -> Abilities.flash(player, power);
             case GROW -> Abilities.grow(player, power);
+            case TSUNAMI -> MoreSpells.tsunami(player, power, now);
+            case BLIZZARD -> MoreSpells.blizzard(player, power, now);
+            case VINE -> MoreSpells.vine(player, power, now);
+            case MIRROR -> MoreSpells.mirror(player, power, now);
+            case MAGNET -> MoreSpells.magnet(player, power, now);
+            case SANCTUARY -> MoreSpells.sanctuary(player, power, now);
+            case SOULS -> {
+                return MoreSpells.souls(player, power, now);
+            }
+            case MINE -> MoreSpells.mine(player, power, now);
+            case BLADE -> MoreSpells.blade(player, power, now);
+            case COLLAPSE -> MoreSpells.collapse(player, power, now);
+            case EARTH_HAND -> {
+                return EarthHand.cast(player, power, now);
+            }
             case DASH -> Abilities.dash(player, power);
             case SPIKES -> Abilities.spikes(player, power);
             case CHAIN -> {

@@ -1,0 +1,32 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "NEN",
+    "CTC",
+    "BDB"
+  ],
+  "key": {
+    "N": {
+      "item": "minecraft:nether_star"
+    },
+    "E": {
+      "item": "minecraft:dragon_egg"
+    },
+    "C": {
+      "item": "magica:magic_crystal"
+    },
+    "T": {
+      "item": "magica:element_table"
+    },
+    "B": {
+      "item": "minecraft:netherite_block"
+    },
+    "D": {
+      "item": "minecraft:beacon"
+    }
+  },
+  "result": {
+    "id": "magica:constructor_table",
+    "count": 1
+  }
+}

@@ -10,5 +10,6 @@
   "block.magica.spell_table": "Spell Table",
   "block.magica.great_spell_table": "Great Spell Table",
   "block.magica.element_table": "Element Table",
-  "block.magica.mana_altar": "Mana Altar"
+  "block.magica.mana_altar": "Mana Altar",
+  "block.magica.constructor_table": "Constructor Table"
 }

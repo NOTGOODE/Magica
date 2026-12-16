@@ -28,6 +28,14 @@ public class MagicaClient implements ClientModInitializer {
     private boolean held;
     static volatile int mana = 100;
     static volatile int maxMana = 100;
+    static volatile Constructor.Data constructorData = new Constructor.Data();
+
+    /** Все свои слова заклинаний (для распознавания). */
+    static java.util.Set<String> allWords() {
+        java.util.Set<String> words = new java.util.HashSet<>(customSpells.keySet());
+        words.addAll(constructorData.spells.keySet());
+        return words;
+    }
     /** Свои заклинания, присланные сервером. */
     static volatile Map<String, CustomSpells.Custom> customSpells = Map.of();
 
@@ -68,6 +76,14 @@ public class MagicaClient implements ClientModInitializer {
             context.fill(x, y, x + 81, y + 9, 0xFF1C2250);
             context.fill(x, y, x + 81 * Math.min(mana, maxMana) / maxMana, y + 9, mana * 4 < maxMana ? 0xFFE04040 : 0xFF3A6BFF);
             context.drawCenteredTextWithShadow(client.textRenderer, "Мана " + mana + "/" + maxMana, x + 40, y + 1, 0xFFFFFF);
+        });
+        ClientPlayNetworking.registerGlobalReceiver(ConstructorSyncPayload.ID, (payload, context) -> {
+            constructorData = Constructor.parse(payload.data());
+            if (context.client().currentScreen instanceof ConstructorScreen screen) {
+                screen.refresh();
+            } else if (payload.open()) {
+                context.client().setScreen(new ConstructorScreen(payload.pos(), voice));
+            }
         });
         ClientPlayNetworking.registerGlobalReceiver(SyncPayload.ID, (payload, context) -> {
             customSpells = CustomSpells.parse(payload.spells());
